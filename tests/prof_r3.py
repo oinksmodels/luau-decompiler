@@ -148,14 +148,23 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    from scale_r3 import FAMILIES, compile_src
+    src = args.candidate.read_text()
+    for o, g in ((1, 2), (2, 0)):
+        for n in (4, 8, 16, 24, 32):
+            bc = compile_src(FAMILIES["nested_tables"].source(n), o, g)
+            runner = Runner(src.encode(), [bc])
+            if n == 4:
+                dis = runner.vm.load_chunk("return DEC.disassemble((...)[1])")(runner.chunks)[0]
+                print(dis.as_bytes().decode() if hasattr(dis, "as_bytes") else str(dis))
+            out = runner.vm.load_chunk("return DEC.decompile((...)[1], {header=false})")(runner.chunks)[0]
+            text = out.as_bytes().decode() if hasattr(out, "as_bytes") else str(out)
+            print(f"nested O{o}g{g} n={n} bytes={len(text)} tabs={text.count(chr(9))}", text, flush=True)
+            if n in (16, 24):
+                for wrapped in (False, True):
+                    profile([src], [bc]*100, 3, wrapped)
+                print("flat control")
+                profile([src.replace("visibleLength <= 100", "visibleLength <= 10000")], [bc]*100, 3, False)
 
 
 if __name__ == "__main__":
