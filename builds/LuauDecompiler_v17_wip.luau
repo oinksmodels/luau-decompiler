@@ -930,9 +930,6 @@ local function nestedRecords(p, leaders, first)
 	if last == first then
 		return first.pc
 	end
-	if j and j.op == OP.GETVARARGS and j.b == 2 and j.a > last.a and not j.dead and not leaders[j.pc] then
-		j = code[j.pc + j.size]
-	end
 	local store = j
 	for pc = last.pc, first.pc + 1, -1 do
 		local i = code[pc]
@@ -941,7 +938,7 @@ local function nestedRecords(p, leaders, first)
 			return first.pc
 		end
 		local template, key = p.k[i.d], p.k[j.aux]
-		if not template or not template.keys or #template.keys ~= 1 or not key or key.type ~= "string"
+		if not template or not template.keys or #template.keys ~= 1 or not key or key.type ~= "string" or not key.value
 			or template.keys[1] ~= j.aux then
 			return first.pc
 		end
@@ -2872,7 +2869,7 @@ function Lifter:get(r, conditional)
 		end
 		self.pending[r] = nil
 		-- v16k opt: the consumed value keeps its exact summary, so the expression that absorbs it is not walked again
-		if pe.exact then
+		if pe.exact or pe.plainRecord then
 			local known = self.known
 			if not known then
 				known = {}
@@ -2884,7 +2881,7 @@ function Lifter:get(r, conditional)
 			self.seqInfo[pe.seq] = { pc = pe.pc, r = pe.reg or r }
 			-- v16k read2: an order retry may need to write out the whole completed constructor,
 			-- not a call item whose reused register would cut its DUPTABLE template (N).
-			if pe.e.t == "table" and pe.ctorEnd and self.curPc and self.curPc > pe.ctorEnd then
+			if pe.e.t == "table" and not pe.plainRecord and pe.ctorEnd and self.curPc and self.curPc > pe.ctorEnd then
 				markOuter(pe.e, pe.seq)
 			end
 			-- table constructors / closures are created before their items run; that order is not observable
@@ -4244,6 +4241,7 @@ function Lifter:lift1(i)
 		end
 		if pend and pend.e.t == "table" then
 			local key = stmtKey(p, op, i, self)
+			local child = self.pending[A]
 			local v = self:get(A)
 			if v.t == "closure" and #pend.e.items == 0 and pend.e.ntB and self.mode == "main" then
 				-- The printer may need this store kept separate to preserve NEWTABLE allocation.
@@ -4265,6 +4263,11 @@ function Lifter:lift1(i)
 			pend.depth = math.max(pend.depth or 1, (self.consumedDepth or 0) + 1)
 			summarize(key, pend.sum, self.known)
 			summarize(v, pend.sum, self.known)
+			-- A completed single string field with an unsequenced leaf has an exact
+			-- summary and nothing for markOuter to tag, including through nested records.
+			pend.plainRecord = self.mode == "main" and i.pc == pend.ctorEnd and #pend.e.items == 1
+				and op == OP.SETTABLEKS and not v.seq and not v.cqConst
+				and (v.t == "reg" or v.t == "vararg" or (child and child.plainRecord and child.e == v))
 			-- v16k fix_62127 (AR): inserting a key that may be nil / NaN raises right here: an observable effect, so later
 			-- effects must not move before the constructor
 			if key.t ~= "k" or not (key.kind == "string" or key.kind == "boolean" or (key.kind == "number" and key.v == key.v)) then
@@ -12252,6 +12255,40 @@ function Printer:seedConstructors(stmts, p)
 	end
 end
 
+-- Keep simple record chains together. Each matching template emits exactly
+-- one named field, with no padding, result markers or constructor retries.
+local function recordChain(self, e, fctx)
+	local names = {}
+	while e.t == "table" do
+		local keys, item = e.templateKeys, e.items[1]
+		if e.ntB or not keys or #keys ~= 1 or #e.items ~= 1 or item.positional
+			or item.k.t ~= "k" or item.k.kind ~= "string" or keys[1].v ~= item.k.v or not isIdent(item.k.v) then
+			return nil
+		end
+		table.insert(names, item.k.v)
+		e = item.v
+	end
+	if e.t ~= "vararg" and not (e.t == "reg" and not e.cqConst and fctx:lookup(e.r)) then
+		return nil
+	end
+	local value = self:expr(e, fctx, 0)
+	local parts, width = {}, 0
+	for n, name in names do
+		table.insert(parts, "{")
+		width += 1
+		local tail = if n == #names then #value + #names else 1
+		if n > 1 and width + #name + 3 + tail > 100 then
+			table.insert(parts, "\n" .. string.rep("\t", fctx.indent + 1))
+			width = 0
+		end
+		table.insert(parts, name .. " = ")
+		width += #name + 3
+	end
+	table.insert(parts, value)
+	table.insert(parts, string.rep("}", #names))
+	return table.concat(parts)
+end
+
 function Printer:expr(e, fctx, ctxPrec, foldChain)
 	ctxPrec = ctxPrec or 0
 	local t = e.t
@@ -12524,6 +12561,12 @@ function Printer:expr(e, fctx, ctxPrec, foldChain)
 		end
 		return s
 	elseif t == "table" then
+		if not self.specTable and #e.items == 1 and e.items[1].v.t == "table" and e.templateKeys then
+			local chain = recordChain(self, e, fctx)
+			if chain then
+				return chain
+			end
+		end
 		-- v16k perf_c1 (AY): a multi-line table rendered its items twice (at fctx.indent to find a newline, then a
 		-- reindented copy at fctx.indent + 1): 2^depth renders for nested constructors. Now the outermost table
 		-- re-enters under pcall with self.specTable set, and every table inside renders its items once, at

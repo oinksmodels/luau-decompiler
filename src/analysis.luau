@@ -225,9 +225,6 @@ local function nestedRecords(p, leaders, first)
 	if last == first then
 		return first.pc
 	end
-	if j and j.op == OP.GETVARARGS and j.b == 2 and j.a > last.a and not j.dead and not leaders[j.pc] then
-		j = code[j.pc + j.size]
-	end
 	local store = j
 	for pc = last.pc, first.pc + 1, -1 do
 		local i = code[pc]
@@ -236,7 +233,7 @@ local function nestedRecords(p, leaders, first)
 			return first.pc
 		end
 		local template, key = p.k[i.d], p.k[j.aux]
-		if not template or not template.keys or #template.keys ~= 1 or not key or key.type ~= "string"
+		if not template or not template.keys or #template.keys ~= 1 or not key or key.type ~= "string" or not key.value
 			or template.keys[1] ~= j.aux then
 			return first.pc
 		end
