@@ -148,6 +148,20 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
+    from scale_r3 import Runner as ScaleRunner, compile_src
+    for path in [args.candidate]:
+        runner = ScaleRunner(path.read_bytes())
+        for op, debug in [(1,2),(2,0),(0,0)]:
+            for n in [32,64,96,128,256,512]:
+                src = "local x = ...\nreturn " + " and ".join(f"x ~= {i}" for i in range(n))
+                bc = compile_src(src,op,debug)
+                cpu, raw = runner.run(bc)
+                out = raw.decode()
+                lines = out.splitlines()
+                print(op,debug,n,len(raw),len(lines),out.count("\t"),max(map(len,lines)),out.count("if "),out.count("else"),out.count(" and "),compile_src(out,op,debug)[:1],flush=True)
+                if n in (96,512):
+                    print("\n".join(s.strip()[:150] for s in lines[:9]+lines[len(lines)//2-4:len(lines)//2+4]+lines[-6:]))
+    return
     corpus, digest = make_corpus(args.frozen, args.fuzz)
     print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
           f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
