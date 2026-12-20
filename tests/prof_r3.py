@@ -148,14 +148,15 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
+    from scale_r3 import backward_chain, compile_src, FAMILIES
     sources = [args.base.read_text()]
     if args.candidate:
         sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    for o, g in ((1, 2), (2, 0)):
+        print(f"du O{o}g{g} depth=32768", flush=True)
+        corpus = [backward_chain(compile_src(FAMILIES["du"].source(32768), o, g), 32768)]
+        for wrapped in (False, True):
+            profile(sources, corpus, args.reps, wrapped)
 
 
 if __name__ == "__main__":
