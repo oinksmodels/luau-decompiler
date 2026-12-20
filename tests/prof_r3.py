@@ -148,14 +148,16 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    from scale_r3 import FAMILIES, compile_src, resolve
+    for ref in ("", "11e73000e01157f283f7d2b3d86db21d28e3b47a:"):
+        info, source = resolve(ref + str(args.candidate))
+        print(info, flush=True)
+        for n in (1000, 2000):
+            for o, g in ((1, 2), (2, 0)):
+                print(f"db O{o}g{g} n={n}", flush=True)
+                corpus = [compile_src(FAMILIES["db"].source(n), o, g)]
+                for wrapped in (False, True):
+                    profile([source.decode()], corpus, 3, wrapped)
 
 
 if __name__ == "__main__":
