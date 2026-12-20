@@ -148,47 +148,14 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    from scale_r3 import FAMILIES, compile_src
-    plain = args.candidate.read_text()
-    src = plain
-    for needle, body in [
-        ("local Decompiler = {}", "Decompiler.db = {bins=0, calls=0, nodes=0, bytes=0, ft=0, ct=0, shapes={}}"),
-        ("local function fixfFold(e, fctx)", "Decompiler.db.nodes += 1"),
-        ("local folds = fixf.fold(l, fctx)", """local d = Decompiler.db
-            d.calls += 1
-            local start, before = os.clock(), d.nodes
-            local folds = fixf.fold(l, fctx)
-            d.ft += os.clock() - start
-            if d.calls <= 5 or d.calls % 250 == 0 then
-                print("call", d.calls, "nodes", d.nodes-before)
-            end"""),
-        ('local s = ls .. " " .. op .. " " .. rs', """local d = Decompiler.db
-            local start = os.clock()
-            local s = ls .. " " .. op .. " " .. rs
-            d.ct += os.clock()-start
-            d.bytes += #s
-            d.bins += 1
-            local key = op .. ":" .. r.t .. ":" .. (r.obj and r.obj.t or r.kind or "") .. ":" .. (r.key and r.key.kind or "")
-            d.shapes[key] = (d.shapes[key] or 0)+1""")]:
-        assert src.count(needle) == 1
-        src = src.replace(needle, (needle + "\n" if needle.startswith("local Decompiler") or needle.startswith("local function") else "") + body)
-    for n in (1000, 2000):
-        for o, g in ((1, 2), (2, 0)):
-            print(f"db O{o}g{g} n={n}", flush=True)
-            corpus = [compile_src(FAMILIES["db"].source(n), o, g)]
-            results = []
-            for code in (plain, src):
-                runner = Runner(code.encode(), corpus)
-                out = runner.vm.load_chunk("""
-                    local s = DEC.decompile((...)[1], {header=false})
-                    if DEC.db then
-                        for k,v in DEC.db do if k ~= "shapes" then print(k,v) end end
-                        for k,v in DEC.db.shapes do print(k,v) end
-                    end
-                    return s
-                """)(runner.chunks)[0]
-                results.append(out.as_bytes() if hasattr(out, "as_bytes") else str(out))
-            assert results[0] == results[1]
+    corpus, digest = make_corpus(args.frozen, args.fuzz)
+    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
+          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
+    sources = [args.base.read_text()]
+    if args.candidate:
+        sources.extend([sources[0], args.candidate.read_text()])
+    for wrapped in (False, True):
+        profile(sources, corpus, args.reps, wrapped)
 
 
 if __name__ == "__main__":
