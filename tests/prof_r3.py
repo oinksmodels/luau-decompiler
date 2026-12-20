@@ -148,15 +148,56 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    # TEMPORARY (#99 diagnosis): outputs at small n, then per-size phases and exclusive functions.
+    from scale_r3 import FAMILIES, compile_src
+    source = args.base.read_text()
+    show = Runner(source.encode(), [])
+    dec = show.vm.load_chunk("local bc, dis = ... if dis then return DEC.disassemble(bc) end "
+                             "return DEC.decompile(bc, {header = false})")
 
+    def text(bc, dis=False):
+        r = dec(show.vm.create_string(bc), dis)[0]
+        return r.as_bytes().decode() if hasattr(r, "as_bytes") else str(r)
+
+    for name, sizes in (("logic", (3, 8, 16)), ("dv", (3, 8, 16))):
+        for opt, debug in ((1, 2), (2, 0)):
+            for n in sizes:
+                bc = compile_src(FAMILIES[name].source(n), opt, debug)
+                out = text(bc)
+                print(f"=== {name} n={n} O{opt}g{debug} output ({len(out)} bytes) ===\n{out}", flush=True)
+                if n == sizes[0]:
+                    print(f"=== {name} n={n} O{opt}g{debug} disassembly ===\n{text(bc, True)}", flush=True)
+    for name, n in (("logic", 32), ("logic", 64), ("dv", 32), ("dv", 64)):
+        for opt, debug in ((1, 2), (2, 0)):
+            out = text(compile_src(FAMILIES[name].source(n), opt, debug))
+            print(f"=== {name} n={n} O{opt}g{debug} bytes={len(out)} lines={out.count(chr(10))} "
+                  f"maxindent={max(len(l) - len(l.lstrip(chr(9))) for l in out.splitlines())}", flush=True)
+    wrapped_source = instrument(source)
+    for name, sizes in (("logic", (16, 32, 64, 128)), ("dv", (64, 128, 256, 512))):
+        for opt, debug in ((2, 0), (1, 2)):
+            results = {}
+            for n in sizes:
+                corpus = [compile_src(FAMILIES[name].source(n), opt, debug)]
+                for wrapped in (False, True) if n != sizes[-1] else (False,):
+                    runner = Runner((wrapped_source if wrapped else source).encode(), corpus)
+                    runner.measure = runner.vm.load_chunk(MEASURE)
+                    measure(runner, wrapped, 1)
+                    reps = [measure(runner, wrapped, 1) for _ in range(3)]
+                    names = {k for r in reps for k in r}
+                    results[n, wrapped] = {k: (median(r.get(k, (0, 0))[0] for r in reps),
+                                               median(r.get(k, (0, 0))[1] for r in reps)) for k in names}
+            for wrapped in (False, True):
+                shown = sizes[:-1] if wrapped else sizes
+                last = results[shown[-1], wrapped]
+                top = sorted(last, key=lambda k: last[k][0], reverse=True)[:40 if wrapped else 12]
+                print(f"--- {name} O{opt}g{debug} {'exclusive functions ms (calls)' if wrapped else 'phases ms'} "
+                      f"at n = {shown}", flush=True)
+                for k in top:
+                    cells = []
+                    for n in shown:
+                        t, c = results[n, wrapped].get(k, (0, 0))
+                        cells.append(f"{t * 1000:10.2f} ({c:g})" if wrapped else f"{t * 1000:10.2f}")
+                    print(f"{k:40} " + " ".join(cells), flush=True)
 
 if __name__ == "__main__":
     main()
