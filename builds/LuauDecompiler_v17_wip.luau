@@ -17974,6 +17974,16 @@ local function decompileOnce(bytecode, options, outerSkip, clock0, ctorSkip)
 	end
 	for id = 0, #chunk.protos do
 		local p = chunk.protos[id]
+		-- An empty function has no register uses or control flow to lift. Forced dispatch still needs blocks.
+		if p.sizecode == 1 and not options.forceDispatch and p.numparams == 0 and p.nups == 0
+			and not p.isvararg and (not p.locvars or #p.locvars == 0) then
+			local i = p.code[0]
+			if i and i.op == OP.RETURN and i.a == 0 and i.b == 1 and i.c == 0 and not i.unsupported then
+				p.ast = { { t = "return", values = {}, pc = 0 } }
+				p.structErrors = 0
+				continue
+			end
+		end
 		local ok, err = pcall(analyzeProto, chunk, p)
 		if not ok then
 			p.failed = tostring(err)
