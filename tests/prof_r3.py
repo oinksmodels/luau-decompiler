@@ -139,6 +139,16 @@ def profile(sources, corpus, reps, wrapped):
 
 
 def main():
+    import subprocess
+    import sys
+    from scale_r3 import resolve
+    info, source = resolve("f354d0c87e96b24cfdb0153ae4dd397c4148793a:builds/LuauDecompiler_v17_wip.luau")
+    print(info, flush=True)
+    Path("baseline.luau").write_bytes(source)
+    Path("tests/all.luau").write_bytes(subprocess.check_output([sys.executable, "tests/suite_files.py"]))
+    subprocess.run([sys.executable, "tests/equiv_r2.py", "baseline.luau", "builds/LuauDecompiler_v17_wip.luau",
+                    "tests/all.luau", "--malformed", "30", "--shard", "3/8"], check=True)
+    return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path, nargs="?")
