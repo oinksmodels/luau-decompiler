@@ -120,6 +120,7 @@ class Family:
 # Size limits, not timeouts. Some compiler limits are much lower than the
 # size needed for seconds of CPU (registers, active locals, parser depth).
 FAMILIES = {
+    "nested_tables": Family(lambda n: "local x = ...\nreturn " + "{child=" * n + "x" + "}" * n, 6, 24, 160),
     "cb": Family(cb, 250, 4000, 11),
     "db": Family(lambda n: folded(n, "if c then"), 250, 8000, 29),
     "de": Family(de, 125, 2000, 32),
