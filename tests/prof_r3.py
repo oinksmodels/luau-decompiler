@@ -148,6 +148,32 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
+    from scale_r3 import Runner as ScaleRunner, compile_src
+    hook = """
+    local function desc(e)
+        if not e then return '-' end
+        if e.t == 'bin' then return '('..desc(e.l)..e.op..desc(e.r)..')' end
+        return e.t..':'..tostring(e.r or e.v)..':'..tostring(e.kind)
+    end
+    local function dump(list,depth)
+        for _,st in list do
+            local hoist = {}
+            for _, h in st.hoist or {} do table.insert(hoist,h.r) end
+            if depth < 3 or depth >= 49 then
+                print(depth,st.t,st.pc,st.s,st.m,table.concat(hoist,','),st.elseB~=nil,desc(st.cond),desc(st.targets and st.targets[1]),desc(st.values and st.values[1]))
+            end
+            if st.thenB then dump(st.thenB,depth+1) end
+        end
+    end
+    dump(p.ast,0)
+    """
+    source = args.candidate.read_text().replace("joinMultiAssign(p.ast, p)", "joinMultiAssign(p.ast, p)\n"+hook)
+    for op,debug in [(1,2),(2,0)]:
+        runner = ScaleRunner(source.encode())
+        src = "local x = ...\nreturn " + " and ".join(f"x ~= {i}" for i in range(96))
+        cpu, raw = runner.run(compile_src(src,op,debug))
+        print(raw.decode().splitlines()[101:106],flush=True)
+    return
     corpus, digest = make_corpus(args.frozen, args.fuzz)
     print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
           f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
