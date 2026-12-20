@@ -15,14 +15,13 @@ local function __W(n, f)
         local my = __sp
         __child[my] = 0
         local t = os.clock()
-        local r = table.pack(pcall(f, ...))
+        local r = table.pack(f(...))
         local elapsed = os.clock() - t
         __sp = my - 1
         if __sp > 0 then __child[__sp] += elapsed end
         __T[n] = (__T[n] or 0) + elapsed - __child[my]
         __C[n] = (__C[n] or 0) + 1
-        if not r[1] then error(r[2], 0) end
-        return table.unpack(r, 2, r.n)
+        return table.unpack(r, 1, r.n)
     end
 end
 Decompiler.__T, Decompiler.__C = __T, __C
@@ -148,6 +147,42 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
+    import stress_r1
+    from harness_r3 import compile_src
+    for opt, debug in [(2, 0), (1, 2)]:
+        chunks = [compile_src(stress_r1.source_nesting_locals(n), opt, debug) for n in (48, 96, 192)]
+        for path in [args.candidate, args.base]:
+            source = path.read_text()
+            print(f"nested_if O{opt}g{debug} {path}", flush=True)
+            for label, code in [
+                ("phases", source),
+                ("no-tabs", source.replace('string.rep("\\t", fctx.indent) .. s)', 's)')),
+                ("exclusive", instrument(source)),
+            ]:
+                runner = Runner(code.encode(), [chunks[0]] * 8)
+                runner.measure = runner.vm.load_chunk(MEASURE)
+                sizes = runner.vm.load_chunk('local s = DEC.decompile(..., {header=false}); return #s, select(2,string.gsub(s,"\\t","")), DEC.lastErrorCount')
+                rows = [[], [], []]
+                for k in range(args.reps + 1):
+                    for i in (range(3) if k % 2 else reversed(range(3))):
+                        bytecode = runner.vm.create_string(chunks[i])
+                        for j in range(8):
+                            runner.chunks.set(j + 1, bytecode)
+                        if not k and label != "exclusive":
+                            print(label, 48 << i, "bytes tabs errors", sizes(bytecode), flush=True)
+                        result = measure(runner, label == "exclusive", 8)
+                        if k:
+                            rows[i].append(result)
+                print(label, "ms per chunk 48,96,192; ratio; calls 96,192")
+                data = []
+                for name in {x for group in rows for row in group for x in row}:
+                    times = [median(row.get(name,(0,0))[0] for row in group)*125 for group in rows]
+                    calls = [group[0].get(name,(0,0))[1]//8 for group in rows]
+                    data.append((times[-1],name,times,calls))
+                for _, name, (a,b,c), (_,x,y) in sorted(data,reverse=True)[:40]:
+                    print(f"{name:36} {a:8.4f} {b:8.4f} {c:8.4f} {c/b if b else 0:6.2f} {x:6} {y:6}")
+                print("totals", [round(median(sum(v[0] for v in r.values()) for r in g)*125,4) for g in rows],flush=True)
+    return
     corpus, digest = make_corpus(args.frozen, args.fuzz)
     print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
           f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
