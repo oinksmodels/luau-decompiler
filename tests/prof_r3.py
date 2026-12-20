@@ -30,17 +30,19 @@ Decompiler.__T, Decompiler.__C = __T, __C
 
 
 def instrument(source):
-    # Both flat builds and bundles use column-zero definitions. Some share
-    # their first/last line with a do/end block to conserve chunk locals.
+    # Bundled definitions can share a line with cached locals or a do/end
+    # block. Also match public methods and simplify inside an indented block.
     header = "local Decompiler = {}"
     if header not in source:
         raise ValueError("missing Decompiler declaration")
     definition = re.compile(
-        r"^(?:do --\[\[.*?\]\] )?(?:(?:local )?function ([\w.:]+)|([\w.]+) = function)\("
-        r".*?^end\b", re.M | re.S)
+        r"^(\t(?=function Printer:|simplify = function)|)"
+        r"(?:local \w+(?:, \w+)* )?(?:do --\[\[[^\n]*?\]\] )?"
+        r"(?:(?:local )?function ([\w.:]+)|([\w.]+) = function)\("
+        r".*?^\1end\b", re.M | re.S)
 
     def wrap(match):
-        name = (match[1] or match[2]).replace(":", ".")
+        name = (match[2] or match[3]).replace(":", ".")
         return f"{match[0]}\n{name} = __W('{name}', {name})\n"
 
     return definition.sub(wrap, source).replace(header, header + WRAPPER, 1)
