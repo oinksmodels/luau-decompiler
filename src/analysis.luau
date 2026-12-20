@@ -222,14 +222,15 @@ local function nestedRecords(p, leaders, first)
 		last = j
 		j = code[j.pc + j.size]
 	end
-	if last == first then
+	-- DUPTABLE occupies one word. Validate the entire run before marking
+	-- anything: an inner field must not read any of the still-open records.
+	if last == first or not j or j.op ~= OP.SETTABLEKS or (j.a >= first.a and j.a <= last.a) then
 		return first.pc
 	end
 	local store = j
 	for pc = last.pc, first.pc + 1, -1 do
 		local i = code[pc]
-		if not j or j.dead or leaders[j.pc] or j.op ~= OP.SETTABLEKS or j.b ~= i.a
-			or (pc == last.pc and j.a >= first.a and j.a <= last.a) then
+		if j.dead or leaders[j.pc] or j.op ~= OP.SETTABLEKS or j.b ~= i.a then
 			return first.pc
 		end
 		local template, key = p.k[i.d], p.k[j.aux]

@@ -927,14 +927,15 @@ local function nestedRecords(p, leaders, first)
 		last = j
 		j = code[j.pc + j.size]
 	end
-	if last == first then
+	-- DUPTABLE occupies one word. Validate the entire run before marking
+	-- anything: an inner field must not read any of the still-open records.
+	if last == first or not j or j.op ~= OP.SETTABLEKS or (j.a >= first.a and j.a <= last.a) then
 		return first.pc
 	end
 	local store = j
 	for pc = last.pc, first.pc + 1, -1 do
 		local i = code[pc]
-		if not j or j.dead or leaders[j.pc] or j.op ~= OP.SETTABLEKS or j.b ~= i.a
-			or (pc == last.pc and j.a >= first.a and j.a <= last.a) then
+		if j.dead or leaders[j.pc] or j.op ~= OP.SETTABLEKS or j.b ~= i.a then
 			return first.pc
 		end
 		local template, key = p.k[i.d], p.k[j.aux]
@@ -2869,7 +2870,7 @@ function Lifter:get(r, conditional)
 		end
 		self.pending[r] = nil
 		-- v16k opt: the consumed value keeps its exact summary, so the expression that absorbs it is not walked again
-		if pe.exact or pe.plainRecord then
+		if pe.exact then
 			local known = self.known
 			if not known then
 				known = {}
@@ -4265,9 +4266,12 @@ function Lifter:lift1(i)
 			summarize(v, pend.sum, self.known)
 			-- A completed single string field with an unsequenced leaf has an exact
 			-- summary and nothing for markOuter to tag, including through nested records.
-			pend.plainRecord = self.mode == "main" and i.pc == pend.ctorEnd and #pend.e.items == 1
-				and op == OP.SETTABLEKS and not v.seq and not v.cqConst
-				and (v.t == "reg" or v.t == "vararg" or (child and child.plainRecord and child.e == v))
+			if i.pc == pend.ctorEnd and #pend.e.items == 1 and self.mode == "main" and op == OP.SETTABLEKS
+				and pend.e.templateKeys and #pend.e.templateKeys == 1 and pend.e.templateKeys[1].kind == "string"
+				and not v.seq and not v.cqConst
+				and (v.t == "reg" or v.t == "vararg" or (child and child.plainRecord and child.e == v)) then
+				pend.plainRecord, pend.exact = true, true
+			end
 			-- v16k fix_62127 (AR): inserting a key that may be nil / NaN raises right here: an observable effect, so later
 			-- effects must not move before the constructor
 			if key.t ~= "k" or not (key.kind == "string" or key.kind == "boolean" or (key.kind == "number" and key.v == key.v)) then
