@@ -36,7 +36,7 @@ def instrument(source):
     if header not in source:
         raise ValueError("missing Decompiler declaration")
     definition = re.compile(
-        r"^(\t(?=function Printer:|simplify = function)|)"
+        r"^(\t(?=function Printer:|simplify = function|local function fixfFold\()|)"
         r"(?:local \w+(?:, \w+)* )?(?:do --\[\[[^\n]*?\]\] )?"
         r"(?:(?:local )?function ([\w.:]+)|([\w.]+) = function)\("
         r".*?^\1end\b", re.M | re.S)
@@ -148,14 +148,49 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    from scale_r3 import folded, compile_src, Runner as ScaleRunner
+    from cpugate_r1 import bootstrap
+    for opt, debug in [(1, 2), (2, 0)]:
+        corpus = [compile_src(folded(32000, "do"), opt, debug)]
+        stable, main = args.base.read_text(), args.candidate.read_text()
+        no_site = main.replace("if checkFold and not (foldChain and foldChain.empty) then",
+                               "if false then")
+        assert no_site != main
+        print(f"DS n=32000 O{opt}g{debug}", flush=True)
+        runners = [ScaleRunner(s.encode()) for s in (stable, stable, main, no_site)]
+        samples = [[] for _ in runners]
+        for k in range(13):
+            order = [(i + k) % 4 for i in range(4)]
+            for i in reversed(order) if k % 2 else order:
+                t, text = runners[i].run(corpus[0])
+                if not k:
+                    if i == 0:
+                        reference = text
+                    print(i, "bytes", len(text), "same as stable", text == reference,
+                          "lines", text.count(b"\n"), "prefix", text[:200], flush=True)
+                else:
+                    samples[i].append(t)
+        for i, name in [(1, "copy"), (2, "main"), (3, "site ablation")]:
+            ratios = [r[i]/(r[0] if i == 1 else (r[0]*r[1])**.5) for r in zip(*samples)]
+            print(name, bootstrap(ratios), flush=True)
+        del runners
+        for wrapped in (False, True):
+            groups = []
+            for source in [stable, main]:
+                runner = Runner((instrument(source) if wrapped else source).encode(), corpus)
+                runner.measure = runner.vm.load_chunk(MEASURE)
+                measure(runner, wrapped, 1)
+                groups.append([measure(runner, wrapped, 1) for _ in range(3)])
+                del runner
+            rows = []
+            for name in {n for g in groups for r in g for n in r}:
+                a,b = [median(r.get(name,(0,0))[0] for r in g)*1000 for g in groups]
+                x,y = [g[0].get(name,(0,0))[1] for g in groups]
+                rows.append((b-a, name, a,b,x,y))
+            print("exclusive" if wrapped else "phase", "delta, stable, main ms, calls", flush=True)
+            for d,n,a,b,x,y in sorted(rows, reverse=True):
+                if max(a,b) > 0.5:
+                    print(f"{n:34} {d:+9.3f} {a:9.3f} {b:9.3f} {x:8} {y:8}", flush=True)
 
 
 if __name__ == "__main__":
