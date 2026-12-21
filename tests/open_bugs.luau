@@ -109,32 +109,6 @@ end
 print(big(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, "a", nil, "c", nil))
 print(big(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198))
 
---== BT_NEW5_CROSSOPT_SPLIT_CTOR_RELIES_ON_O1_TABLE_SHAPE_PREDICTION
--- Generator: rev_read2's fuzz_ctor (tasks/rev_read2/resume/work/fuzz_ctor.py) via work/campaign4.py, job
--- gen_r5d-k11camp on WIP k11 eeaa504d: ctor seeds 24, 31, ctor:meta (FUZZ_CTOR_META=1) seed 17, ctor:meta2 (=2) seed
--- 17, normal/roblox; reduced with work/reduce.py (ctor:meta seed 17, O1g1 -> O0g0, normal, k11) and by hand.
--- Oa/ga: O1 or O2 with g1 or g2; Ob/gb: O0 with g0, g1 or g2; normal and roblox: exactly these 12 pairs fail,
--- cross-only (every same-config pair passes; g0 sources pass: without debug names the literal stays whole).
--- Status mismatch: expected `true,c,e,name,on,hp`, observed `true,c,e,name,hp,on`; the original prints the expected
--- line at every O/g (no contract-11 quirk). Forced mode also fails same-config at O1/O2 g1/g2 = known AU (passes on
--- read2 ebeb658c); that part is not this entry.
--- Builds: every build tested fails the 12 pairs per mode -- v16j 9f81ae72, k5, k8, WIP k11, integ k12, k19, k22,
--- read2 ebeb658c, rev_read2 exp_meta3 c62d1ddf, deinline2 b2e4b910, AB11 29a46d50, CDEH8, VZ7, fix_k a19, fix_f v3.3,
--- fix_gij v4l bb3ef548, fix_close a4, k20comp, fix_wx, fix_p (logs/new5/entry-<sha8>.txt).
--- Root cause: Printer:functionBody records predHash = the constant keys of the printed code's own later `t.k = v`
--- stores ("v16: Luau (-O1+) sizes `local t = {}` from the constant keys assigned to t later"), and Printer:assign's
--- v16 rule prints `local t = {}` + one store per field (closure fields as `function t.e()`) when
--- encodedHashSize(#items) < ntB == encodedHashSize(#items + predHash): here 1 lifted item (on), ntB 4, predHash 4.
--- Luau predicts table shapes only at O1+, so the printed `{}` compiles to NEWTABLE B=4 at O1/O2 but B=0 at O0
--- (original: B=4 at every level); the stores then rehash the table and pairs order changes. Causal: read2 ebeb658c
--- with predHash forced to 0 (diagnostic only) pads the literal and passes 243/243 (logs/new5/entry-read2y+nopred.txt).
-local t = {on = 7, e = function() return 1 end, hp = 59, c = 2, name = 0, [true] = 1}
-local r = {}
-for k in pairs(t) do
-	r[#r + 1] = tostring(k)
-end
-print(table.concat(r, ","))
-
 --== BT_NEW5B_SAMECONFIG_REASSIGNED_CTOR_LOCAL_NOT_SHAPE_PREDICTED
 -- Variant of BT (NEW5): same decision, same-config manifestation. Generator: rev_read2's fuzz_ctor via
 -- work/campaign4.py (ctor seed 39; job gen_r5d-k11camp on WIP k11, triage tri7 UNKNOWN); reduced with work/reduce2.py

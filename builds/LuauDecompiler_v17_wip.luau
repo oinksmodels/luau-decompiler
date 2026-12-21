@@ -15955,6 +15955,14 @@ local function optimizedInput(chunk)
 	return false
 end
 
+-- BT: optimized bytecode can represent either a split literal or a predicted
+-- empty local. O0 cannot predict the stores, so keep the padded literal for both.
+function Printer:canReplayNamedTable(v)
+	return encodedHashSize(#v.items) < v.ntB
+		and encodedHashSize(#v.items + (v.predHash or 0)) == v.ntB
+		and not optimizedInput(self.chunk)
+end
+
 -- At the local limit, print `a, b = f()` instead of declaring two result slots
 -- and moving them into existing locals. Keep each destination's own definition pc.
 function Printer:joinResultMoves(fctx, stmts, n)
@@ -16174,8 +16182,7 @@ function Printer:assign(s, fctx, out)
 			self:line(out, fctx, "local " .. name .. " = " .. str)
 			return
 		end
-		-- v16: a constructor holding only named fields that would need `_ = nil` padding to keep its size was
-		-- `local t = {}` + `t.field = ...` in the source (Luau sizes that table from those stores)
+		-- v16: replay distinct named fields as stores only when the size allows it.
 		if v.t == "table" and v.ntB and v.ntB > 0 and (v.ntAux or 0) == 0 and #v.items > 0 and not fctx.dispatch then
 			local ok, seen = true, {}
 			for _, it in v.items do
@@ -16185,7 +16192,7 @@ function Printer:assign(s, fctx, out)
 				end
 				seen[it.k.v] = true
 			end
-			if ok and encodedHashSize(#v.items) < v.ntB and encodedHashSize(#v.items + (v.predHash or 0)) == v.ntB then
+			if ok and self:canReplayNamedTable(v) then
 				local name = self:newLocalName(fctx, r, s.pc, v)
 				fctx:declare(r, name)
 				noteWeb(fctx, r, s.pc, v)
