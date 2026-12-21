@@ -35,7 +35,9 @@ def rows(runner, wrapped):
 def run_case(sources, bc, copies, reps, wrapped):
     runners = []
     for s in sources:
-        r = Runner((instrument(s) if wrapped else s).encode(), [bc] * copies)
+        # Each nested closure would otherwise add many C frames via pcall.
+        code = instrument(s).replace("table.pack(pcall(f, ...))", "table.pack(true, f(...))") if wrapped else s
+        r = Runner(code.encode(), [bc] * copies)
         r.measure = r.vm.load_chunk(MEASURE)
         rows(r, wrapped)
         runners.append(r)
@@ -56,6 +58,8 @@ def run_case(sources, bc, copies, reps, wrapped):
         out.append((change, name, median(per[0]), median(per[2]), noise, calls))
     totals = [[sum(t for t, _ in r.values()) * 1000 / copies for r in s] for s in samples]
     total = (median(totals[0]), median(totals[2]), median(z / ((x + y) / 2) for x, y, z in zip(*totals)))
+    if wrapped:
+        assert all(row["Decompiler.decompile"][1] == copies for group in samples for row in group)
     return sorted(out, reverse=True), total
 
 
