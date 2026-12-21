@@ -11900,10 +11900,18 @@ function FuncCtx:uniqueName(base, numbered)
 	end
 	local hints = all[start]
 	local n = hints[base]
-	if not n and self.parent then
-		-- Lower suffixes taken in the enclosing function stay taken while we print this child.
-		local parentHints = self.parent.nameHint
-		n = parentHints and parentHints[start][base]
+	if not n then
+		-- Ancestor scopes stay active while this child prints. Match the mode's start and
+		-- exact base so lower suffixes use the same separator (e.g. arg1_2).
+		local ancestor = self.parent
+		while ancestor do
+			local inherited = ancestor.nameHint
+			n = inherited and inherited[start][base]
+			if n then
+				break
+			end
+			ancestor = ancestor.parent
+		end
 	end
 	if not n or n < start then
 		n = start
