@@ -24,3 +24,13 @@ for k in pairs(t) do
 	r[#r + 1] = tostring(k)
 end
 print(table.concat(r, ","))
+
+--== BT_ONE_LINE_EMPTY_TABLE_STORES
+-- At g1 the line evidence matches the literal. Padding is safe because it
+-- preserves the optimized input's trace. At g2 the local starts immediately.
+local t = {} t.on = 7 function t.e() return 1 end t.hp = 59 t.c = 2 t.name = 0 t[true] = 1
+local r = {}
+for k in pairs(t) do
+	r[#r + 1] = tostring(k)
+end
+print(table.concat(r, ","))

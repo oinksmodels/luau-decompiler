@@ -1407,7 +1407,7 @@ function Printer:functionBody(p, fctx)
 						keys[it.k.v] = true
 					end
 				end
-				local nk = 0
+				local nk, lastHashPc = 0, nil
 				local unsized = tv.ntB == 0 and tv.ntAux == 0 and #tv.items == 0
 				-- TableShape also visits nested functions. A capture by value or
 				-- reference makes this register's local-only count inconclusive.
@@ -1439,6 +1439,7 @@ function Printer:functionBody(p, fctx)
 						if tg.key.kind == "string" and not keys[tg.key.v] then
 							keys[tg.key.v] = true
 							nk += 1
+							lastHashPc = x.pc
 						elseif tg.key.kind == "number" and tg.key.v == tg.key.v then
 							-- v16k fix_f (BE): a NaN key (the store raises "table index is NaN" at run time) is never an array
 							-- index for Luau's predictor and cannot be a key of `ints` (the decompiler crashed; regress BE01-BE05)
@@ -1450,7 +1451,7 @@ function Printer:functionBody(p, fctx)
 				while ints[na + 1] do
 					na += 1
 				end
-				tv.predHash, tv.predArr = nk, na
+				tv.predHash, tv.predArr, tv.lastHashPc = nk, na, lastHashPc
 				if unsized then
 					-- One hash node has no collision chain. Even one array slot
 					-- changes the sizearray+1 rehash trigger for a write to t[2].
@@ -3635,12 +3636,39 @@ local function optimizedInput(chunk)
 	return false
 end
 
--- BT: optimized bytecode can represent either a split literal or a predicted
--- empty local. O0 cannot predict the stores, so keep the padded literal for both.
-function Printer:canReplayNamedTable(v)
-	return encodedHashSize(#v.items) < v.ntB
-		and encodedHashSize(#v.items + (v.predHash or 0)) == v.ntB
-		and not optimizedInput(self.chunk)
+-- BT: O0 cannot predict later stores. Prefer the padded literal when debug
+-- information suggests these stores were part of the original initializer.
+function Printer:canReplayNamedTable(v, fctx, r, pc)
+	if encodedHashSize(#v.items) >= v.ntB or encodedHashSize(#v.items + (v.predHash or 0)) ~= v.ntB then
+		return false
+	end
+	local p, last = fctx.p, v.lastHashPc
+	if not (pc and last and last > pc and (p.locvars or p.lines) and optimizedInput(self.chunk)) then
+		return true
+	end
+	local code = p.origCode or p.code
+	local alloc, store = code[pc], code[last]
+	if not (alloc and alloc.op == OP.NEWTABLE and alloc.a == r and store and store.b == r
+		and (store.op == OP.SETTABLEKS or store.op == OP.SETTABLE)) then
+		return true
+	end
+	if p.locvars then
+		-- An empty local starts immediately after NEWTABLE. A literal's local
+		-- starts after its stores; exclude unrelated later reuse of the register.
+		local rec = locvarsOf(p, r, true)
+		local lv = rec.lvs[rec.from(pc + alloc.size)]
+		return not (lv and lv.startpc >= last + store.size and fctx:initDebugName(r, pc))
+	end
+	-- At g1, keep separate statements unless the entire prefix is on one line.
+	local line = p.lines[pc]
+	local q = pc + alloc.size
+	while q <= last do
+		if not code[q] or p.lines[q] ~= line then
+			return true
+		end
+		q += code[q].size
+	end
+	return false
 end
 
 -- At the local limit, print `a, b = f()` instead of declaring two result slots
@@ -3872,7 +3900,7 @@ function Printer:assign(s, fctx, out)
 				end
 				seen[it.k.v] = true
 			end
-			if ok and self:canReplayNamedTable(v) then
+			if ok and self:canReplayNamedTable(v, fctx, r, s.pc) then
 				local name = self:newLocalName(fctx, r, s.pc, v)
 				fctx:declare(r, name)
 				noteWeb(fctx, r, s.pc, v)
