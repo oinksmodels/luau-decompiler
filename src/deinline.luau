@@ -1833,7 +1833,13 @@ function collapseValueRegions(chunk, p, leaders0)
 		for n = #cands, 1, -1 do
 			local j = cands[n]
 			if not j.dead and p.code[j.pc] == j then
+				__RCN = 0
+				local __t0 = os.clock()
 				local ok, bad, limit = tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
+				if __RLOG then
+					table.insert(__RLOG, string.format("pc=%d ok=%s bad=%s limit=%s calls=%s cn=%d us=%.0f why=%s", j.pc, tostring(ok), tostring(bad), tostring(limit), tostring(__RCALLS), __RCN, (os.clock() - __t0) * 1e6, tostring(__RWHY)))
+				end
+				__RCALLS = nil
 				if ok then
 					changed = true
 					badPc, budgetPc, budgetEnd = nil, nil, nil

@@ -182,6 +182,7 @@ local runsShared local function lateCopyHazard(p, tree) -- v16k modsplit: cache 
 end
 
 local function containsNode(e, node, seen)
+	__RCN = (__RCN or 0) + 1
 	if e == node then
 		return true
 	end
@@ -247,6 +248,7 @@ end
 
 --[[v16k integ (kH): local ASSIGNS_LOCAL declared at H4]] -- v16j: (p, r, pc) -> the write assigns a live debug local (defined with the block code)
 function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
+	__RWHY = "scan"
 	local f = j.pc + j.size
 	local t = jumpTarget(j)
 	if not t or t <= f or (badPc and badPc < t) then
@@ -494,7 +496,9 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 			memoCalls[startPc] = n
 			return n
 		end
+		__RCALLS = calls(j.pc)
 		if calls(j.pc) > budget then
+			__RWHY = "calls " .. calls(j.pc)
 			return false, nil, M
 		end
 	end
@@ -714,11 +718,13 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 	end)
 	if not ok then
 		if type(tree) == "table" and tree.regionFail then
+			__RWHY = "fail " .. tree.regionFail
 			return false
 		end
 		error(tree, 0)
 	end
 	if containsNode(tree, MARK) then
+		__RWHY = "mark"
 		return false
 	end
 	do
@@ -730,12 +736,14 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 		end
 		local limit0 = span0 * 8 + 40
 		if treeSize(tree, limit0 + 1) > limit0 then
+			__RWHY = "size0 " .. treeSize(tree, 1e9) .. "/" .. limit0
 			return false
 		end
 	end
 	tree = simplify(tree, false)
 	-- v16j dispatch: a copy of a ref-captured local read late next to code that can change it (regress RD008)
 	if lateCopyHazard(p, tree) then
+		__RWHY = "late"
 		return false
 	end
 	-- v16j merge: the live-target refusal (names) comes after the dispatch check: a region refused for correctness
@@ -753,6 +761,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 		end
 		if not keepsOld(tree) then
 			p.liveRegionRefused = true
+			__RWHY = "live"
 			return false
 		end
 	end
@@ -764,6 +773,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 		q += p.code[q].size
 	end
 	if treeSize(tree, span * 3 + 13) > span * 3 + 12 then
+		__RWHY = "size " .. treeSize(tree, 1e9) .. "/" .. (span * 3 + 12) .. " span " .. span
 		return false
 	end
 	-- v16k fix_k: region lifting folds every write above T into the read that consumes it (canInline is always true
@@ -797,6 +807,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 		return found
 	end
 	for w in written do
+		__RWHY = "temps"
 		if w ~= T and (sharedCell(w) or (unsure[w] and readFirst(w))) then
 			return false
 		end
@@ -846,6 +857,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
 			return false
 		end
 	end
+	__RWHY = "ok size " .. treeSize(tree, 1e9) .. "/" .. (span * 3 + 12)
 	local pc2 = f
 	while pc2 < M do
 		local i = p.code[pc2]
