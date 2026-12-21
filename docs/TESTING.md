@@ -270,16 +270,15 @@ loops stop after at most 12 steps even when the next value rounds back to
 the current one. CI runs seeds 0–99 at all nine reference configurations.
 
 `fuzz_r8` targets code that the first coverage map
-(`docs/COVERAGE_R1.md`) found unexecuted, selecting by `seed % 7`:
-- `repeat ... until` with compound conditions, `continue` and captured body locals.
-- Constant-left arithmetic (`k - x`, `k / x`).
-- Multiple results and varargs kept across calls.
+(`docs/COVERAGE_R1.md`) found unexecuted, selecting by `seed % 5`:
+- `repeat ... until` and `while` loops whose `continue` is the last back edge, with outer locals written after a
+  `continue` and captured.
+- Exponents of 2, 0.5 or 3 written as `k - x` or `k / x`.
+- Multiple results and varargs kept across calls, including nesting beyond the inline depth bound.
 - Functions with enough definitions and reads of one local to switch def-use analysis to its lazy mode.
 - Method calls on copied receivers inside value expressions.
-- Near-limit locals with split constructors and generic loops (forced mode).
-- Closures capturing `self` and redeclared names.
 
-Every loop has an iteration cap. CI runs seeds 0–41 at all nine configs.
+Every loop has an iteration cap. CI runs seeds 0–29 at all nine configs.
 
 ## Reducing a failure (`reduce.yml`)
 
@@ -495,7 +494,7 @@ paths, `TESTS` is a sectioned suite and `SRC` is one standalone source file.
 | `fuzz_r4.py BUILD S N MODES` | Interacting effects, sparse moves, constant and register boundaries. |
 | `fuzz_r5.py BUILD S N MODES` | Call frames after inlining, table layout, folding with a replaced environment, local and register limits. |
 | `fuzz_r6.py BUILD S N MODES` | Literal round trips, assignment order and iteration. |
-| `fuzz_r8.py BUILD S N MODES` | Coverage-guided: repeat-until, reverse constants, kept multret, lazy def-use, method order, forced limits, self naming. |
+| `fuzz_r8.py BUILD S N MODES` | Coverage-guided: repeat/continue, reverse constants, kept multret, lazy def-use, method order. |
 | `seeds_r1.py BUILD 5 26 62 --modes normal,forced` | Replay selected fuzz_r1 seeds. |
 | `robust_r1.py BUILD TESTS [nflip]` | Check truncations and random corruptions; run under memwatch. |
 | `robust_r2.py BUILD TESTS [nflip] [--shard K/N]` | Shardable malformed-input checks. |
