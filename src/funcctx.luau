@@ -121,6 +121,11 @@ function FuncCtx:uniqueName(base, numbered)
 	end
 	local hints = all[start]
 	local n = hints[base]
+	if not n and self.parent then
+		-- Lower suffixes taken in the enclosing function stay taken while we print this child.
+		local parentHints = self.parent.nameHint
+		n = parentHints and parentHints[start][base]
+	end
 	if not n or n < start then
 		n = start
 	end
