@@ -1,5 +1,7 @@
 """Scratch only: paired stable-vs-candidate profile of single scaling chunks (absolute ms per decompile)."""
 import sys
+import hashlib
+import subprocess
 from pathlib import Path
 from statistics import median
 
@@ -65,8 +67,15 @@ def run_case(sources, bc, copies, reps, wrapped):
 
 def main():
     base, cand = sys.argv[1:3]
-    sources = [Path(base).read_text()]
-    sources += [sources[0], Path(cand).read_text()]
+    def read(ref):
+        if len(ref) != 40 or not all(c in "0123456789abcdef" for c in ref):
+            raise ValueError(ref)
+        subprocess.run(["git","fetch","--no-tags","origin",ref], check=True)
+        source = subprocess.check_output(["git","show",ref + ":builds/LuauDecompiler_v17_wip.luau"])
+        print(ref, hashlib.sha256(source).hexdigest(), flush=True)
+        return source.decode()
+    sources = [read(base)]
+    sources += [sources[0], read(cand)]
     for name, gen, n in CASES:
         for o, g in ((1, 2),):
             bc = compile_src(gen(n), o, g)
@@ -77,7 +86,7 @@ def main():
                 print(f"=== {name} n={n} O{o}g{g} bc={len(bc)} {kind}: base {tb:.2f} ms cand {tc:.2f} ms q {q:.4f}"
                       f" (per arm {(tc - tb) * 1000 / n:+.2f} us)", flush=True)
                 print(f"{'name':36} {'base ms':>9} {'cand ms':>9} {'chg ms':>8} {'us/arm':>8} {'noise':>7}  calls b -> c")
-                for change, fn, b, c, noise, calls in table[: (40 if wrapped else 12)]:
+                for change, fn, b, c, noise, calls in table:
                     print(f"{fn:36} {b:9.3f} {c:9.3f} {change:+8.3f} {change * 1000 / n:+8.2f} {noise:+7.3f}"
                           f"  {calls[0]:9.1f} -> {calls[2]:9.1f}")
                 if wrapped:
