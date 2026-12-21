@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -37,7 +39,9 @@ jobs:
           CANDIDATE: ${{ inputs.candidate || 'builds/LuauDecompiler_v17_wip.luau' }}
         run: |
           set -o pipefail
-          python tests/prof_r3.py --reps 6 -- "$BASE" "$CANDIDATE" | tee profile.txt
+          mkdir -p .scratch && git fetch -q origin main && git show origin/main:builds/LuauDecompiler_v17_wip.luau > .scratch/ref.luau
+          python tests/suite_files.py > tests/all.luau
+          python tests/prof_r3.py | tee profile.txt
           {
             echo '```text'
             cat profile.txt

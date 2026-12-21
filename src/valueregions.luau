@@ -610,7 +610,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 			end
 			local L = Lifter.new(chunk, p, "region")
 			local state = { cur = cur, assigned = assigned, uses = 0, sum = summarize(cur) }
-			state.tested = tested
+			state.tested = (not __NO_TESTED) and tested
 			L.regionRead = function(r, conditional)
 				if r == T then
 					-- v16k fix_k (BM): T's current value is kept outside `pending`, so a read that only some paths
@@ -730,13 +730,13 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 					if fa == v then
 						return hand(handed, v)
 					end
-					if h2 > h1 and containsNode(fa, v) and not isSimple(v) then
+					if (__NO_SKIP or h2 > h1) and containsNode(fa, v) and not isSimple(v) then
 						error({ regionFail = "dup" })
 					end
 					return Bin("or", hand(handed, v), fa)
 				end
 				if fa == v and not hasMark(tr, markFree, {}) then
-					if h1 > h0 and containsNode(tr, v) and not isSimple(v) then
+					if (__NO_SKIP or h1 > h0) and containsNode(tr, v) and not isSimple(v) then
 						error({ regionFail = "dup" })
 					end
 					return Bin("and", hand(handed, v), tr)

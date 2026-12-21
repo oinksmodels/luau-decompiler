@@ -1882,7 +1882,7 @@ function collapseValueRegions(chunk, p, leaders0)
 		-- Reverse order puts every remembered blocker after the next jump.
 		-- A collapse changes the instruction stream, invalidating both shortcuts.
 		local badPc, budgetPc, budgetEnd
-		local runHead = chainRuns(p, cands)
+		local runHead = if __NO_CHAIN then {} else chainRuns(p, cands)
 		for n = #cands, 1, -1 do
 			local h = runHead[n]
 			local head = h and cands[h]
