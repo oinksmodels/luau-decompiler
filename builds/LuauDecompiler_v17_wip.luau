@@ -242,7 +242,7 @@ local function readVar64(r)
 end
 
 -- v16k opt: instructions of one function (parseChunk; parseAuto decodes once it knows the opcode encoding)
-function decodeCode(words, sizecode, opKeyInverse)
+function decodeCode(words, sizecode, opKeyInverse, noThread)
 	local code = {}
 	local pc = 0
 	local opJumpX, hasJumpX = OP.JUMPX, false -- v16k gen_r5c (CZ): see the trampoline threading below
@@ -271,7 +271,7 @@ function decodeCode(words, sizecode, opKeyInverse)
 	-- exit of a loop that contains them (break, a while test). Not threaded (printed as today, as a state machine): other
 	-- forward jumps -- if / else / elseif and a jump to a loop latch, which is the same bytecode as an `if` ending the
 	-- body -- because the structured path for a huge `if` value region is quadratic (separate performance item).
-	if hasJumpX then
+	if hasJumpX and not noThread then -- noThread: an error-only parse (#206, parseChunk's errorOnly)
 		local isJump = {}
 		for _, n in { "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
 			"JUMPIFNOTLE", "JUMPIFNOTLT", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS", "FORNPREP", "FORNLOOP",
@@ -390,8 +390,8 @@ function decodeCode(words, sizecode, opKeyInverse)
 	return code
 end
 
--- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words)
-function parseChunk(bytecode, options, deferDecode)
+-- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words); errorOnly: decode without the JUMPX threading (#206: parseAuto's error path keeps only the error)
+function parseChunk(bytecode, options, deferDecode, errorOnly)
 	local r = Reader.new(bytecode)
 	local version = r:byte()
 	if version == 0 then
@@ -465,7 +465,7 @@ function parseChunk(bytecode, options, deferDecode)
 			r.p = pos
 		end
 		if not deferDecode then
-			p.code = decodeCode(words, sizecode, opKeyInverse)
+			p.code = decodeCode(words, sizecode, opKeyInverse, errorOnly)
 		end
 		p.sizecode = sizecode
 		p.words = words -- opt1: raw words, lets auto-detection re-decode opcodes without a second full parse
@@ -19467,10 +19467,10 @@ parseAuto = function(bytecode, options)
 		c.detection = "explicit"
 		return c
 	end
-	-- v16k opt: only the instructions depend on the opcode encoding. Parse the rest once, compare both decodings by
-	-- their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same
-	-- decisions as the two full parses below, which remain for inputs where neither decoding works (exact error).
+	-- v16k opt: only the instructions depend on the opcode encoding. Parse the rest once, compare both decodings by their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same decisions as the two full parses below (exact error).
+	-- #206: if this structural parse fails, both full parses below fail too (they only add opcode decoding) and the result is error(plain), so one plain parse without the unused JUMPX threading raises it (one that succeeds falls through).
 	local okS, chunk = pcall(parseChunk, bytecode, options, true)
+	if not okS then local okE, e = pcall(parseChunk, bytecode, options, nil, true) if not okE then error(e, 0) end end
 	if okS then
 		local inv = inverseMod256(ROBLOX_OPCODE_KEY)
 		local bP, bR = badCountWithKey(chunk, nil), badCountWithKey(chunk, inv)
