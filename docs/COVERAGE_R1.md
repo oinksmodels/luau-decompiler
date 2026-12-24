@@ -1,7 +1,6 @@
-# Coverage map: v17_wip at main 32b99c7
+# Coverage map: v17_wip at main 3f52eb2
 
-Source: `equiv.yml` with `coverage=true`, run
-[50690806039](https://github.com/oinksmodels/luau-decompiler/actions/runs/50690806039), artifact `coverage-report`
+Source: `equiv.yml` with `coverage=true` (pre-migration run 50690806039), artifact `coverage-report`
 (full per-branch list). Inputs were:
 - suite: 2,066 cases
 - style: 102 cases; style_forced: 10 cases
@@ -95,8 +94,8 @@ gives the `src/` location, what never ran, and a source shape that should reach 
 
 ## Results after fuzz_r8 (round 1)
 
-Coverage run on the fuzz_r8 branch, at main bc950a7 plus fuzz_r8, 300 seeds per generator:
-[50703284632](https://github.com/oinksmodels/luau-decompiler/actions/runs/50703284632). Covered: 6,924/7,822 counters.
+Coverage run on the fuzz_r8 branch, at main 9185ca5 plus fuzz_r8, 300 seeds per generator (pre-migration run
+50703284632). Covered: 6,924/7,822 counters.
 fuzz_r8 is the only input reaching 194 counters:
 - the lazy def-use mode (gap 8);
 - two SUBRK/DIVRK constant sites (gap 3, now 4/7);
