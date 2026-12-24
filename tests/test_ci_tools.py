@@ -1,9 +1,12 @@
 """Small hosted checks for the manual workflow helpers."""
 import argparse
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from io import StringIO
+import json
+import os
 from pathlib import Path
 import random
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
@@ -15,6 +18,7 @@ import fuzz_r7
 import fuzz_r8
 import harness_r3 as H
 import hunt_r1
+import scale_r3
 from hunt_r1 import collect, partition
 from reduce_ci import optional_seed, oracle, reduce_case, repo_file, source_for
 from scale_r3 import FAMILIES, backward_chain, Chunk, series, verdict
@@ -22,6 +26,28 @@ from suite_files import suite_text
 
 
 class WorkflowTools(unittest.TestCase):
+    def test_pr_gate_groups(self):
+        common = [f"suite_{i}" for i in range(8)] + ["seeds", "style", "style_forced", "modules", "fbcount"]
+        robust = [f"robust_{i}" for i in range(4)]
+        for draft, count in ((False, 8), (True, 2)):
+            with self.subTest(draft=draft):
+                env = dict(os.environ, BUILD="builds/LuauDecompiler_v17_wip.luau", TAG="pr",
+                           FROZEN="", KNOWN="tests/known/v17_wip.txt", SUITE_SHARDS="8",
+                           ROBUST_SHARDS="24", ROBUST_SUBSET="4", ROBUST="false" if draft else "true",
+                           FUZZ1="0" if draft else "5000:200", FUZZ2="0" if draft else "350:100",
+                           FUZZ3B="0", FUZZ3A2="0", SKIP="stress" if draft else "")
+                plan = json.loads(subprocess.check_output(
+                    ["bash", ".github/gate.sh", "--list-parts", "--groups", str(count)],
+                    cwd=Path(__file__).resolve().parents[1], env=env))
+                groups = [group["parts"].split(",") for group in plan["groups"]]
+                expected = common if draft else common + robust + ["stress", "fuzz_r1_5000", "fuzz_r1_5100", "fuzz_r2_350"]
+                self.assertEqual(len(groups), count)
+                self.assertCountEqual([part["name"] for part in plan["parts"]], expected)
+                self.assertCountEqual([part for group in groups for part in group], expected)
+                if not draft:
+                    for shard in robust:
+                        self.assertIn([shard], groups)
+
     def test_r7_reference(self):
         seeds = range(20 * len(fuzz_r7.FAMILIES))
         for seed in seeds:
@@ -70,6 +96,20 @@ class WorkflowTools(unittest.TestCase):
                 for i, build in enumerate(points[-1]["builds"]):
                     self.assertEqual(build["samples"], [initial] * 3 + [1] * 5 + [0.375 + i / 8])
                     self.assertEqual(build["cpu_ratio"], (0.75, 1)[i])
+
+    def test_scaling_family_configs(self):
+        args = ["scale_r3.py", "--base", "base", "--candidates", "copy", "--families", "straight,deinline_methods"]
+        build = {"spec": "test", "commit": "test", "sha256": "same"}
+        with (TemporaryDirectory() as tmp, chdir(tmp), patch("sys.argv", args),
+              patch("scale_r3.resolve", return_value=(build, b"")), patch("scale_r3.Runner") as runner):
+            runner.return_value.run.return_value = (2, b"output")
+            scale_r3.main()
+            shard = Path("scale-0.json")
+            rows = json.loads(shard.read_text())["rows"]
+            self.assertEqual([(r["family"], r["config"]) for r in rows],
+                             [("straight", "O2g0"), ("straight", "O1g2"),
+                              ("deinline_methods", "O2g1"), ("deinline_methods", "O2g2")])
+            self.assertEqual(scale_r3.report([shard]), 0)
 
     def test_scaling_verdict(self):
         def check(times, sizes=(1, 2, 4), name="straight", base_sizes=(1, 2, 4)):

@@ -168,8 +168,10 @@ job merges groups, publishes the summary and uploads the log even on failure.
 and only the newest pending run is kept. Automatic runs use v17_wip and
 `tests/known/v17_wip.txt`; manual
 CI dispatch is strict unless `known` is supplied. The full `pr` profile
-uses five groups, eight suite shards, fuzz
+uses eight groups, eight suite shards, fuzz
 `5000:200` and `350:100`, and the first four of 24 robustness shards.
+The planner uses rounded part timings to give each robustness shard its
+own group and distribute the other parts across the remaining four.
 Draft PRs use two groups with all eight suite shards, seeds, style and
 fallback counts against the same known file. They skip fuzz, robustness,
 stress and the speed screen. Marking a draft ready for review triggers
@@ -186,8 +188,9 @@ The Free plan allows 20 concurrent jobs per account, but in practice only
 about 8-10 jobs run at once. Both capacity tools default to 20 slots;
 we recommend `export CI_SLOTS=10` to plan against observed capacity.
 **Always reserve at least three slots for speed jobs.** A PR profile
-(including pushes to `main`) uses up to five jobs. With ten slots, limit
-a full gate to `max_parallel=7` instead of eight and request seven slots
+(including pushes to `main`) uses up to eight jobs, so the waiter requires
+at least eleven slots for that profile. With ten slots, limit a manually
+dispatched correctness gate to `max_parallel=7` and request seven slots
 from the waiter. Postpone additional runs and allow for other repositories.
 
 From a checkout with authenticated `gh`, run `python tools/ci_jobs.py` to
@@ -199,7 +202,7 @@ run; they cannot enforce the account-wide reserve across independent runs.
 
 From the repository root, run `python3 tools/ci_jobs.py` and then
 `python3 tools/ci_wait.py N --timeout 3600` before starting CI. Use the
-maximum simultaneous job count for N: 2 for drafts, 5 for ready PRs,
+maximum simultaneous job count for N: 2 for drafts, 8 for ready PRs,
 7–8 for a full gate (7 when `CI_SLOTS=10`), up to 8 for a hunt, or 1
 for a reduction. The waiter polls `gh` every 60 seconds
 until at least N + 3 slots are free. Timeout is in seconds (default 3600);
@@ -349,6 +352,26 @@ skipped. `new` must be a repository path generated from the current `src/`.
 ci_dispatch.sh equiv.yml BRANCH -f coverage=true -f new=builds/LuauDecompiler_v17_wip.luau -f fuzz=100
 ```
 
+## Readability comparison (`equiv.yml`, `readability=true`)
+
+`tests/readability_r1.py compare` decompiles every coverage-map input
+(suites, style, modules, about 300 seeds of each generator) with `ref` and
+`new`, in normal mode at all nine configs. It measures both outputs with the
+script's text metrics: state machines, copies, a parenthesized `({})` (not
+a call `f({})`), a `local a = b` copy followed by a field store, local functions and their calls, and the older
+symptoms. Each of 4 shards writes the program-configs whose metrics differ.
+The `readability-report` artifact ranks the metrics by the number of
+program-configs where `new` reads worse, with examples. It also lists inputs
+where only `new` falls back to a state machine. `ref` and `new` must be
+repository paths; `fuzz` scales the generator seed counts in percent.
+`triage` takes precedence over `readability`, which takes precedence over
+`coverage`. `lines` is reported for context only.
+
+```sh
+ci_dispatch.sh equiv.yml BRANCH -f readability=true -f ref=builds/LuauDecompiler_v16j_verified.luau \
+  -f new=builds/LuauDecompiler_v17_wip.luau -f fuzz=100
+```
+
 ## Relative speed
 
 Use **Speed comparison** (`speed.yml`) for decisions. Inputs are `base`
@@ -442,14 +465,16 @@ in `tests/scale_r3.py`, or `screen` (one measurement job, reduced caps).
 For example, `gh workflow run scale.yml -f families=screen` runs a quick
 check, not a promotion gate. Non-draft PRs changing `src/` also run this
 informational screen against the PR base in `ci.yml`, with a five-minute
-job limit. Changes to the benchmark or its workflow run a full PR comparison
+job limit. It waits for the gate to finish to keep the PR within eight
+concurrent jobs, but still runs if the gate fails after lint succeeds.
+Changes to the benchmark or its workflow run a full PR comparison
 of the base revision's v17 against the merge build, without publishing.
 This isolates new regressions from existing v17 vs stable differences.
 If both builds have identical hashes, relative timing differences are A/A
 noise, not code changes. Dispatches append the report
 to `SCALING.md` on `speed-results`, including failing comparisons.
 
-Each family doubles its size parameter in O2g0 and O1g2. The base determines
+Each family doubles its size parameter in O2g0 and O1g2 by default. The base determines
 the last size (target 2–4 seconds, stopping before a projected overshoot or
 at a family cap). Compiler limits can make this much shorter. DU grows the
 backward child list chain of a compiled seed rather than source nesting.
@@ -462,6 +487,9 @@ grow loops with exits, arms with scoped locals and early returns respectively.
 and the length of their shared tail together, keeping nesting depth fixed.
 `many_captured` grows the number of distinct loop locals captured by reference,
 one closure per local, up to 192 to stay within the compiler's local limit.
+`deinline_methods` grows the number of module methods around two inlined
+`mirror` calls to expose whole-chunk retries (#192). It uses O2g1 and O2g2
+because O2 inlines the calls and de-inlining requires line information.
 Each runner uses a separate VM
 in one process, warming each build once per size, then alternating builds
 for three rounds. At the last size (including screen caps and adaptive
@@ -485,7 +513,7 @@ avoids flagging constant savings as steeper growth while still catching
 quadratic growth from a small starting size. Linear
 families also require CPU and output-byte exponents at most 1.3. Known
 class or byte exceptions are marked XFAIL with an issue (#11, #29, #32,
-#41, #44, #46, #49, #64, #95–#102, #108 and #159–#161). They do not excuse new relative
+#41, #44, #46, #49, #64, #95–#102, #108, #159–#161, #168 and #192). They do not excuse new relative
 regressions. XPASS means the limits now hold. Check both configurations
 before closing the issue and removing
 the exception. A relative regression doesn't block promotion automatically. The lead weighs it
@@ -551,7 +579,7 @@ paths, `TESTS` is a sectioned suite and `SRC` is one standalone source file.
 | `resources_r1.py [MAX_JOBS]` | Show adaptive parallelism from CPU, memory and thermal data; `DECOMPILER_QUIET_FILE` overrides `tests/.quiet`. |
 | `style_r1.py BUILD style.luau [--show NAME]` | Check text assertions and behaviour in normal mode. |
 | `stress_r1.py BUILD --modes normal,roblox` | Exercise local-variable and nesting limits. |
-| `readability_r1.py A B --gen fuzz_r2 --seeds 0:10` | Compare readability symptoms on generated programs. |
+| `readability_r1.py A B --gen fuzz_r2 --seeds 0:10` | Compare readability symptoms on generated programs; `compare`/`report` rank regressions over all inputs. |
 | `equiv_r2.py REF BUILD TESTS --fuzz N --malformed N` | Require identical output across an optimization, including malformed cases. |
 | `same_output_r1.py A B TESTS [--forced]` | Compare decompiled text for nine configurations. |
 | `fbcount_r2.py BUILD S N --tests TESTS --gen fuzz_r1` | Count state-machine fallbacks separately for suite and generator. |

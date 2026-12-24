@@ -242,7 +242,7 @@ local function readVar64(r)
 end
 
 -- v16k opt: instructions of one function (parseChunk; parseAuto decodes once it knows the opcode encoding)
-function decodeCode(words, sizecode, opKeyInverse)
+function decodeCode(words, sizecode, opKeyInverse, noThread)
 	local code = {}
 	local pc = 0
 	local opJumpX, hasJumpX = OP.JUMPX, false -- v16k gen_r5c (CZ): see the trampoline threading below
@@ -271,7 +271,7 @@ function decodeCode(words, sizecode, opKeyInverse)
 	-- exit of a loop that contains them (break, a while test). Not threaded (printed as today, as a state machine): other
 	-- forward jumps -- if / else / elseif and a jump to a loop latch, which is the same bytecode as an `if` ending the
 	-- body -- because the structured path for a huge `if` value region is quadratic (separate performance item).
-	if hasJumpX then
+	if hasJumpX and not noThread then -- noThread: an error-only parse (#206, parseChunk's errorOnly)
 		local isJump = {}
 		for _, n in { "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
 			"JUMPIFNOTLE", "JUMPIFNOTLT", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS", "FORNPREP", "FORNLOOP",
@@ -391,7 +391,8 @@ function decodeCode(words, sizecode, opKeyInverse)
 end
 
 -- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words)
-function parseChunk(bytecode, options, deferDecode)
+-- errorOnly (internal): decode without the JUMPX threading (#206: parseAuto's error path keeps only the error)
+function parseChunk(bytecode, options, deferDecode, errorOnly)
 	local r = Reader.new(bytecode)
 	local version = r:byte()
 	if version == 0 then
@@ -465,7 +466,7 @@ function parseChunk(bytecode, options, deferDecode)
 			r.p = pos
 		end
 		if not deferDecode then
-			p.code = decodeCode(words, sizecode, opKeyInverse)
+			p.code = decodeCode(words, sizecode, opKeyInverse, errorOnly)
 		end
 		p.sizecode = sizecode
 		p.words = words -- opt1: raw words, lets auto-detection re-decode opcodes without a second full parse
@@ -9149,6 +9150,16 @@ local function closureWrittenSet(chunk, p)
 	return set
 end
 
+local function liftEmptyReturn(L, insns, term)
+	if not term or insns[1] ~= term or term.dead or term.pseudo or term.op ~= OP.RETURN or term.b ~= 1
+		or next(L.pending) ~= nil then
+		return nil
+	end
+	-- No operands or pending values: the statement and block order lists are both empty.
+	Lifter.csMaybe = nil
+	return { stmts = { { t = "return", values = {}, pc = term.pc } } }
+end
+
 local findOrderViolationsShared local function buildBlocks(chunk, p, knownLeaders) -- v16k modsplit: cache the callback (module wrappers lose DUPCLOSURE sharing)
 	local leaders = knownLeaders or computeLeaders(p)
 	local blocks, blockAt, blockOf = {}, {}, {}
@@ -9566,6 +9577,12 @@ local findOrderViolationsShared local function buildBlocks(chunk, p, knownLeader
 		local insns = b.insns
 		if #blocks == 1 and not from and not strictOrder then
 			L:checkInlineStack(insns)
+			if #insns == 1 and from == nil and L.inlineStack == nil and not batch and not barrier and not anyNoInline then
+				local res = liftEmptyReturn(L, insns, term)
+				if res then
+					return res
+				end
+			end
 		end
 		local all, checked, found, fv, fvo = {}, 0, false, nil, nil
 		local late, lateMax, lateStop = {}, -math.huge, false -- v16k fix_close: batch attempts (batchStmt)
@@ -12649,6 +12666,20 @@ function FuncCtx:uniqueName(base, numbered)
 	local sep = string.match(base, "%d$") and "_" or ""
 	while self:isTaken(base .. sep .. n) do
 		n += 1
+		if n == start + 1 and not hints[base] then
+			-- Ancestor scopes stay active while this child prints. Match the mode's start and
+			-- exact base so lower suffixes use the same separator (e.g. arg1_2).
+			local ancestor = self.parent
+			while ancestor do
+				local allHints = ancestor.nameHint
+				local inherited = allHints and allHints[start][base]
+				if inherited then
+					n = math.max(n, inherited)
+					break
+				end
+				ancestor = ancestor.parent
+			end
+		end
 	end
 	hints[base] = n
 	return base .. sep .. n
@@ -18112,7 +18143,8 @@ do
 					return cached
 				end
 				pureMemo[tr.v] = false
-				local ok = not tr.v.fixfWritten and pureNumTree(tr.v.fixfTree)
+				local ok = not tr.v.fixfWritten
+					and ((tr.v.fixfLoop and not tr.v.fixfTree) or pureNumTree(tr.v.fixfTree))
 				pureMemo[tr.v] = ok
 				return ok
 			elseif tr.op == "neg" then
@@ -18129,7 +18161,7 @@ do
 			elseif t == "reg" or t == "upval" then
 				local v = fixfVar(a, fctx)
 				if not v or not v.fixfFolds or v.fixfWritten or v.fixfFolds == FIXF_PARAM
-					or not pureNumTree(v.fixfTree) then
+					or not ((v.fixfLoop and not v.fixfTree) or pureNumTree(v.fixfTree)) then
 					return nil
 				end
 				return fixfNumber(fixfFold(a, fctx))
@@ -19581,6 +19613,15 @@ parseAuto = function(bytecode, options)
 	-- their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same
 	-- decisions as the two full parses below, which remain for inputs where neither decoding works (exact error).
 	local okS, chunk = pcall(parseChunk, bytecode, options, true)
+	-- #206: if this structural parse fails, both full parses below fail too (they only add opcode decoding) and the
+	-- result is error(plain): raise it from one plain parse without the unused JUMPX threading. One that succeeds
+	-- falls through to the full path.
+	if not okS then
+		local okE, e = pcall(parseChunk, bytecode, options, nil, true)
+		if not okE then
+			error(e, 0)
+		end
+	end
 	if okS then
 		local inv = inverseMod256(ROBLOX_OPCODE_KEY)
 		local bP, bR = badCountWithKey(chunk, nil), badCountWithKey(chunk, inv)
