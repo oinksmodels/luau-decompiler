@@ -404,7 +404,8 @@ function Structurer:chain(b, limit)
 			local t = n.term
 			for k = 1, 2 do
 				local s0 = k == 1 and (t.pc + t.size) or jumpTarget(t)
-				if not inChain[s0] then
+				-- exitsOf resolved every such edge with the final inChain: one that stays at s0 passes no jump block
+				if not inChain[s0] and resolved[s0] ~= s0 then
 					self:resolveTrivial(s0, nil)
 				end
 			end
