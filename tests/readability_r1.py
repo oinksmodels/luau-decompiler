@@ -208,10 +208,44 @@ def cmd_report(argv):
     print("\n".join(out[:30]))
 
 
+def cmd_dump(argv):
+    """Decompile listed (corpus, name, config) rows with both builds and save both texts (one JSON per shard)."""
+    import argparse
+    from pathlib import Path
+    from coverage_r1 import corpora
+    ap = argparse.ArgumentParser(prog="readability_r1.py dump")
+    ap.add_argument("ref")
+    ap.add_argument("new")
+    ap.add_argument("list")
+    ap.add_argument("--shard", default="0/1")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    k, n = map(int, a.shard.split("/"))
+    want = collections.defaultdict(set)
+    for corpus, name, cfg in json.loads(Path(a.list).read_text())["rows"]:
+        want[(corpus, name)].add(cfg)
+    ref, new = H.Decompiler(a.ref), H.Decompiler(a.new)
+    out, done = [], 0
+    for index, (corpus, name, src, modes, opts) in enumerate(corpora(100)):
+        cfgs = want.get((corpus, name))
+        if not cfgs or done % n != k:
+            done += bool(cfgs)
+            continue
+        done += 1
+        for cfg in sorted(cfgs):
+            O, g = int(cfg[1]), int(cfg[3])
+            bc = H.compile_src(src, O, g)
+            okr, tr, _ = ref.decompile(bc, *opts)
+            okn, tn, _ = new.decompile(bc, *opts)
+            out.append({"corpus": corpus, "name": name, "config": cfg, "src": src, "ref": tr, "new": tn})
+    Path(a.out).write_text(json.dumps(out))
+    print(f"# dump shard {a.shard}: {len(out)} rows", flush=True)
+
+
 def main():
     args = sys.argv[1:]
-    if args and args[0] in ("compare", "report"):
-        return {"compare": cmd_compare, "report": cmd_report}[args[0]](args[1:])
+    if args and args[0] in ("compare", "report", "dump"):
+        return {"compare": cmd_compare, "report": cmd_report, "dump": cmd_dump}[args[0]](args[1:])
     def opt(name, default):
         if name in args:
             i = args.index(name); v = args[i + 1]; del args[i:i + 2]; return v

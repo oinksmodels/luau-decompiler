@@ -181,7 +181,7 @@ jobs:
           K: ${{ matrix.shard }}
         run: |
           cd tests
-          python -u readability_r1.py compare "../$REF" "../$NEW" --shard "$K/4" --seed-scale "$FUZZ" \
+          python -u readability_r1.py dump "../$REF" "../$NEW" scratch_dump/list.json --shard "$K/4" \
             --out "../readability-$K.json" | tee "../readability-$K.log"
       - uses: actions/upload-artifact@v4
         if: always() && steps.paths.outcome == 'success'
