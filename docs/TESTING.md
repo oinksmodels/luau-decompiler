@@ -542,7 +542,7 @@ above 0.5 fails for differing output regardless of that increment. This
 avoids flagging constant savings as steeper growth while still catching
 quadratic growth from a small starting size. Linear
 families also require CPU and output-byte exponents at most 1.3. Known
-class or byte exceptions are marked XFAIL with an issue (#29, #32,
+class or byte exceptions are marked XFAIL with an issue (#11, #29, #32,
 #41, #64, #95, #97, #102, #108 and #192). They do not excuse new relative
 regressions. XPASS means the limits now hold. Check both configurations
 before closing the issue and removing
