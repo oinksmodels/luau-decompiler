@@ -1976,6 +1976,22 @@ function Printer:tightWrapCuts(node, fctx, wraps, stmtOf, reach)
 	end
 end
 
+-- The plan list of a block that adds no wraps, shared per peak: placeWraps, planD and planX only read node.opts* (planX
+-- clones a list before extending it), and a plan without wraps is never compared with node.tightWraps.
+function Printer:emptyPlan(peak)
+	local plans = self.emptyPlans
+	if not plans then
+		plans = {}
+		self.emptyPlans = plans
+	end
+	local opts = plans[peak]
+	if not opts then
+		opts = { { wraps = {}, peak = peak } }
+		plans[peak] = opts
+	end
+	return opts
+end
+
 -- v16k fix_scopes: the candidate wraps of one block, as node.opts = { { wraps = { {a, b}, ... }, peak = P }, ... }:
 -- opts[1] is the v13b choice (no wraps when the block declares at most WRAP_LIMIT locals), opts[2] (only when
 -- opts[1] exceeds Luau's limit and opts[2] does better) the exact choice. peak = the most locals active at any point
@@ -1989,7 +2005,7 @@ function Printer:wrapScopes(node, fctx, sc, list0, seqAt, active)
 	local own = active + #sc.list - list0
 	-- A leaf with no declarations cannot lower its inherited peak, even above the limit.
 	if #node.kids == 0 and (own <= WRAP_LIMIT or own == active) then
-		local opts = { { wraps = {}, peak = own } }
+		local opts = self:emptyPlan(own)
 		node.peak, node.hpeak, node.cpeak, node.dpeak = own, own, own, own
 		node.opts, node.optsB, node.optsC, node.optsD = opts, opts, opts, opts
 		return
@@ -2715,7 +2731,7 @@ function Printer:placeWraps(root)
 		end
 		-- closedAt[m] = this block's locals ended by the picked wraps before statement m (D1: minus the ones hoisted
 		-- ahead of their statement, pick.adjAt)
-		local closedAt = pick.adjAt or {}
+		local closedAt = pick.adjAt or (#pick.wraps > 0 and {} or EMPTY_LIST) -- written only below, with wraps
 		if #pick.wraps > 0 then
 			local endsAt = {}
 			local wraps = if node.tightWraps and pick.wraps == node.opts[1].wraps then node.tightWraps else pick.wraps
@@ -2984,7 +3000,7 @@ function Printer:hoist(s, fctx, out)
 	if frame and frame.stmts[frame.index] == s then
 		frame.hoist = hoist
 	end
-	if not hoist then
+	if not hoist or next(hoist) == nil then
 		return
 	end
 	local names = {}
@@ -5034,6 +5050,15 @@ do
 	function Printer:fixfInit(v, fctx)
 		if not v then
 			return nil
+		end
+		-- A call of anything but a typed or folded builtin (or `str`:format) has no type, alias or fold: the walks below
+		-- would return nil
+		if v.t == "call" then
+			local path = not v.method and fixfPath(v.fn, fctx)
+			if not (path and (FIXF_BUILTIN[path] or FIXF_FOLD[path] or path == fctx.printer.options.vectorCtor))
+				and v.method ~= "format" then
+				return nil
+			end
 		end
 		local tree = fixfTree(v, fctx)
 		local path = fixfPath(v, fctx)
