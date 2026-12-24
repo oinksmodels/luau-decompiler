@@ -2005,7 +2005,8 @@ function Printer:wrapScopes(node, fctx, sc, list0, seqAt, active)
 	local own = active + #sc.list - list0
 	-- A leaf with no declarations cannot lower its inherited peak, even above the limit.
 	if #node.kids == 0 and (own <= WRAP_LIMIT or own == active) then
-		local opts = self:emptyPlan(own)
+		local plans = self.emptyPlans
+		local opts = plans and plans[own] or self:emptyPlan(own)
 		node.peak, node.hpeak, node.cpeak, node.dpeak = own, own, own, own
 		node.opts, node.optsB, node.optsC, node.optsD = opts, opts, opts, opts
 		return
