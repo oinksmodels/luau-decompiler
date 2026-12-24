@@ -34,11 +34,12 @@ jobs:
       - name: Temporary 102 diagnostic, dump nested_if outputs
         run: |
           set -o pipefail
+          mkdir -p dump
           python tests/dump102.py | tee dump/log.txt
           {
             echo '```text'
             cat dump/log.txt
-            for f in dump/v17_n8_O1g2.lua dump/v17_n8_O2g0.lua dump/diff_v17_n8_O1g2.txt dump/diff_v17_n16_O1g2.txt \
+            for f in dump/src_n8.luau dump/v17_n8_O1g2.lua dump/v17_n16_O1g2.lua dump/v17_n8_O2g0.lua dump/diff_v17_n8_O1g2.txt dump/diff_v17_n16_O1g2.txt \
                 dump/diff_v17_n192_O1g2.txt dump/diff_v16j_n192_O1g2.txt; do
               echo "==== $f"; head -n 300 "$f"
             done
@@ -46,6 +47,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: dump102
           path: dump/
