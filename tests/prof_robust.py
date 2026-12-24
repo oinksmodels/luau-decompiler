@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--suite", default="all.luau")
     ap.add_argument("--old-cases", default=None)
     ap.add_argument("--nflip", type=int, default=300)
+    ap.add_argument("--big", type=int, default=0)
     ap.add_argument("builds", nargs="+")
     a = ap.parse_args()
     shard_k, shard_n = map(int, a.shard.split("/"))
@@ -110,6 +111,9 @@ def main():
                 for _ in range(rng.randint(1, 4)):
                     b[rng.randrange(1, len(b))] = rng.randrange(256)
                 items.append(("flip", bytes(b), ff, len(fi), 1))
+        if a.big and any(it[3] > a.big for it in items):
+            print(f"EXCLUDED (variant > {a.big} bytes): {name} max={max(it[3] for it in items)}", flush=True)
+            continue
         work.append((name, old is None or name in old, opts, items))
 
     builds = [Build(lab, srcs[lab], False) for lab in labels]
@@ -154,6 +158,9 @@ def main():
             c, t, o, an = tot[lab][k]
             row += f"   n={c:8d} {t:8.1f}s {o / max(c, 1):5.2f} {an / max(c, 1):6.2f}"
         print(row)
+    tl = {lab: sum(v[1] for k, v in tot[lab].items() if k[1] == "all") for lab in labels}
+    print("\n== TOTAL (trunc+flip+clean) " + "  ".join(f"{lab}={tl[lab]:.1f}s" for lab in labels)
+          + "  " + "  ".join(f"{lab}/{labels[1]}={tl[lab] / tl[labels[1]]:.4f}" for lab in labels if len(labels) > 1))
     print("\n== Counters")
     for b in builds:
         print(b.label, {c: round(b.N.get(c), 3) for c in COUNTERS})

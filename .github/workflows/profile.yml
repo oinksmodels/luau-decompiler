@@ -2,9 +2,12 @@ name: Profile decompiler
 on:
   workflow_dispatch:
     inputs:
-      shard:
+      shards:
         type: string
-        default: '2/24'
+        default: '["0/24","6/24","12/24","18/24"]'
+      big:
+        type: string
+        default: '49102'
       stride:
         type: string
         default: '3'
@@ -14,6 +17,10 @@ permissions:
 
 jobs:
   profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -28,12 +35,12 @@ jobs:
         run: |
           set -o pipefail
           python suite_files.py > all.luau
-          python prof_robust.py --shard "${{ inputs.shard }}" --stride "${{ inputs.stride }}" --old-cases _l1_cases.txt \
+          python prof_robust.py --shard "${{ matrix.shard }}" --big "${{ inputs.big }}" --wstride 0 --stride "${{ inputs.stride }}" --old-cases _l1_cases.txt \
             v16j=../builds/LuauDecompiler_v16j_verified.luau L1=../builds/_l1.luau L3=../builds/LuauDecompiler_v17_wip.luau | tee ../profile.txt
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: profile
+          name: profile-${{ strategy.job-index }}
           path: profile.txt
           overwrite: true
