@@ -87,4 +87,8 @@ def main(build, path, shard):
 
 
 if __name__ == "__main__":
+    if sys.argv[2].endswith("fz_rd_dump.luau"):
+        import fz_rd_dump
+        fz_rd_dump.dump(*sys.argv[1:4])
+        raise SystemExit(0)
     main(sys.argv[1], Path(sys.argv[2]), sys.argv[3])
