@@ -10142,11 +10142,13 @@ function Structurer:chain(b, limit)
 	-- resolveTrivial(s0) does not depend on the chain, only the inChain test does: cache the resolved targets
 	-- v16k fix_gij: resolved without marking; only the exits of the chain returned with two exits are marked (below)
 	local resolved = {}
+	local moved = false -- some edge resolved past its start (through a jump block)
 	local function res(s0)
 		local r = resolved[s0]
 		if r == nil then
 			r = self:resolveTrivial(s0, nil, true)
 			resolved[s0] = r
+			moved = moved or r ~= s0
 		end
 		return r
 	end
@@ -10217,7 +10219,7 @@ function Structurer:chain(b, limit)
 	-- Marks of nodes tried and dropped again, or of a chain whose exits all resolve to one place (the caller reverts it
 	-- to its raw edges, whose targets are then printed as branches), hid those blocks' break / continue from
 	-- Structurer:range (`if a then break else break end`, `elseif 1 then else break end break`: R4A_NEW5 = bug AE, J1 f5)
-	if #list == 2 then
+	if #list == 2 and moved then
 		for _, n in nodes do
 			local t = n.term
 			for k = 1, 2 do
