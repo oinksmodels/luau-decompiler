@@ -203,7 +203,7 @@ FAMILIES = {
     "selects": Family(lambda n: "local s = 0\n" + "s += select(1, ...)\n" * n + "return s", 64, 1024),
     "elseif_locals": Family(elseif_locals, 32, 512),
     "returns": Family(lambda n: "local x = ...\n" + "".join(
-        f"if x == {i} then return {i} end\n" for i in range(n)) + "return -1", 64, 1024),
+        f"if x == {i} then return {i} end\n" for i in range(n)) + "return -1", 64, 4096),
     "nested_captures": Family(nested_captures, 64, 1024),
     "many_captured": Family(many_captured, 12, 192, 168),
     "deinline_methods": Family(deinline_methods, 32, 512, 192, configs=((2, 1), (2, 2))),
@@ -270,9 +270,9 @@ def measure(runners, bc, at_cap, previous_cpu):
     # Freeze the stopping decision before refining the final minima.
     cpu = min(samples[0])
     final = at_cap or (previous_cpu is not None and (cpu >= 2 or cpu * (cpu / previous_cpu) > 4))
-    if final:
-        for _ in range(6):
-            run_round()
+    # Scratch remeasure: every point gets 9 rounds; final only stops the series.
+    for _ in range(6):
+        run_round()
     builds = [{"cpu": min(times), "samples": times, "bytes": len(text), "equal": text == outputs[0],
                "sha256": hashlib.sha256(text).hexdigest()} for times, text in zip(samples, outputs)]
     return builds, final
