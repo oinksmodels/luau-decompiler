@@ -72,10 +72,11 @@ for shard, items in sorted(want.items()):
         kinds[k] += 1
         print(f"{tag} mode{mode}: {k} cont {cA}->{cB} sm {smA}->{smB}")
         key = (name, k)
-        if key not in seen and not name.startswith("R203_") and k != "continue->if/else":
+        if True:
             seen.add(key)
-            d = list(difflib.unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=2))
-            print("\n".join(d[:120]))
+            d = list(difflib.unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=60))
+            print("\n".join(d[:400]))
+            print("===== FULL NEW\n" + b)
         sys.stdout.flush()
 print("##### KINDS")
 for k, v in sorted(kinds.items()):
