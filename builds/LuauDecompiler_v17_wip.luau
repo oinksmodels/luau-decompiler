@@ -8520,27 +8520,74 @@ end
 -- each try see the collapsed tail as one instruction, so the size check refuses it after a few operands and every
 -- outer try then walks the whole tail again (superlinear). chainRuns maps the last candidate of a run of 3 or more
 -- to its first, which collapseValueRegions tries over the whole chain before the rest of the run
+-- #159: a chain of comparisons into one register (`return x ~= 0 and x ~= 1 ...`) does not test the register; it sets
+-- it to the short-circuit result (one LOADB T, k without a jump) before each comparison jump. Returns the key of such
+-- a link (nil when the straight-line code between the jumps is anything else)
+local function loadbLinkKey(p, from, to)
+	local T = nil
+	local q = from
+	while q < to do
+		local i = p.code[q]
+		if jumpTarget(i) or i.op == OP.RETURN then
+			return nil
+		end
+		if i.op == OP.LOADB then
+			if T ~= nil then
+				return nil
+			end
+			T = i.a
+		end
+		q += i.size
+	end
+	if T == nil then
+		return nil
+	end
+	q = from
+	while q < to do
+		local i = p.code[q]
+		if i.op ~= OP.LOADB then
+			for _, w in writesOf(i) do
+				if w == T then
+					return nil
+				end
+			end
+		end
+		q += i.size
+	end
+	return "loadb " .. T
+end
+
 local function chainRuns(p, cands)
 	local runHead = {}
-	local first = 1
+	local first, runKey = 1, nil
 	for n = 2, #cands + 1 do
 		local j, prev = cands[n], cands[n - 1]
-		local link = j ~= nil and (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT)
-			and j.a == prev.a and jumpTarget(j) == jumpTarget(prev) and jumpTarget(j) > j.pc
-		local q = prev.pc + prev.size
-		while link and q < j.pc do
-			local i = p.code[q]
-			if jumpTarget(i) or i.op == OP.RETURN then
-				link = false
+		local key = nil
+		if j ~= nil and jumpTarget(j) == jumpTarget(prev) and jumpTarget(j) > j.pc then
+			if (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT)
+				and j.a == prev.a then
+				key = j.a
+				local q = prev.pc + prev.size
+				while q < j.pc do
+					local i = p.code[q]
+					if jumpTarget(i) or i.op == OP.RETURN then
+						key = nil
+						break
+					end
+					q += i.size
+				end
+			else
+				key = loadbLinkKey(p, prev.pc + prev.size, j.pc)
 			end
-			q += i.size
 		end
-		if not link then
+		-- a run is one key throughout: a link with another key starts a new run at its first candidate
+		if key == nil or (runKey ~= nil and key ~= runKey) then
 			if n - 1 - first >= 2 then
 				runHead[n - 1] = first
 			end
-			first = n
+			first = if key == nil then n else n - 1
 		end
+		runKey = key
 	end
 	return runHead
 end
@@ -14699,6 +14746,7 @@ function Printer:functionBody(p, fctx)
 				end
 				local namedKeys = table.clone(keys)
 				local nk, namedHash, localArr, maxArray, extra, namedStores = 0, 0, 0, 0, false, true
+				local lastNamedHashPc
 				local unsized = tv.ntB == 0 and tv.ntAux == 0 and #tv.items == 0
 				-- TableShape also visits nested functions. A capture by value or
 				-- reference makes this register's local-only count inconclusive.
@@ -14725,6 +14773,7 @@ function Printer:functionBody(p, fctx)
 								if not namedKeys[key.v] then
 									namedKeys[key.v] = true
 									namedHash += 1
+									lastNamedHashPc = x.pc
 								end
 								local ins = p.code[x.pc]
 								namedStores = namedStores and ins and ins.op == OP.SETTABLEKS or false
@@ -14764,6 +14813,7 @@ function Printer:functionBody(p, fctx)
 					tv.predHash, tv.predArr, tv.predExtra = nk, na, extra or maxArray > localArr
 					-- v16k read2 BT: only printed identifier stores fund the natural declaration's hash part.
 					tv.predLocalHash, tv.predLocalArr, tv.predNamedStores = namedHash, localArr, namedStores
+					tv.lastNamedHashPc = lastNamedHashPc
 				end
 				tv.btPredHash, tv.btPredArr = namedHash, localArr -- v16k read2 R29: classification only.
 				if unsized then
@@ -17083,6 +17133,29 @@ local function optimizedInput(chunk)
 	return false
 end
 
+-- BT: at g1 a single line suggests a split literal. Keep its padding because
+-- O0 cannot predict the hash size from stores after an empty initializer.
+function Printer:singleLineSplitTable(p, r, pc, last)
+	if not (p.lines and not p.locvars and pc and last and last > pc and optimizedInput(self.chunk)) then
+		return false
+	end
+	local code = p.origCode or p.code
+	local alloc, store = code[pc], code[last]
+	if not (alloc and alloc.op == OP.NEWTABLE and alloc.a == r and store and store.b == r
+		and (store.op == OP.SETTABLEKS or store.op == OP.SETTABLE)) then
+		return false
+	end
+	local line = p.lines[pc]
+	local q = pc + alloc.size
+	while q <= last do
+		if not code[q] or p.lines[q] ~= line then
+			return false
+		end
+		q += code[q].size
+	end
+	return true
+end
+
 -- At the local limit, print `a, b = f()` instead of declaring two result slots
 -- and moving them into existing locals. Keep each destination's own definition pc.
 function Printer:joinResultMoves(fctx, stmts, n)
@@ -17330,7 +17403,8 @@ function Printer:assign(s, fctx, out)
 			if ok and (self:emptyCtorBinding(fctx, r, s.pc)
 				or (not fctx.p.locvars and (self.tableHints or namedPrefix)))
 				and encodedHashSize(#v.items) < v.ntB
-				and encodedHashSize(#v.items + (v.predLocalHash or 0)) == v.ntB then
+				and encodedHashSize(#v.items + (v.predLocalHash or 0)) == v.ntB
+				and not self:singleLineSplitTable(fctx.p, r, s.pc, v.lastNamedHashPc) then
 				local name = self:newLocalName(fctx, r, s.pc, v)
 				fctx:declare(r, name)
 				noteWeb(fctx, r, s.pc, v)
