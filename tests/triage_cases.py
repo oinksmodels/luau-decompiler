@@ -39,6 +39,8 @@ def cross_levels(build, cases):
         allowed, opts = H.case_directives(src)
         originals = {cfg: H.run_program(src, *cfg) for cfg in H.CONFIGS}
         for (o, g), (ok, expected, bc) in originals.items():
+            if name in ("BT_R5_181039", "BT_R5_1660"):
+                print(f"ORIGINAL {name} O{o}g{g} {ok=} {expected!r}")
             if not ok:  # Already reported by harness_r3 as badtest.
                 continue
             for mode in sorted(allowed):

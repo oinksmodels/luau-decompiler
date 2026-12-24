@@ -10733,7 +10733,8 @@ show("t2", make(false))
 -- Original: normal/roblox O0g0 O0g1 O1g0 O1g1 O2g0 O2g1; forced O0g1 O1g0 O1g1 O2g0 O2g1.
 -- Same-level triage 50701835922: normal/roblox O0g0 O2g0 O2g1 O2g2; forced O2g0.
 -- Tentative BT: the mixed constructor is followed by stores, so CJ (#17) may also apply.
--- Still fails on main 6955605 (run 51576997104): pairs order varies across configurations; repeatability under investigation.
+-- Original pairs order varied between runs 51576997104 and 51585064039.
+-- Sort entries to compare contents without depending on the order of reinserted keys.
 local count = 0
 local log = {}
 local cfg = {n = 1}
@@ -10755,6 +10756,7 @@ local function show(tag, t)
     for _ in ipairs(t) do
         n += 1
     end
+    table.sort(keys)
     print(tag, #t, n, tostring((next(t))), table.concat(keys, ","), count)
 end
 local b = tostring("b")
