@@ -148,14 +148,26 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
+    # TEMPORARY (#159): chain head tries on the speed corpus.
     corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    for label, path in (("pr187", "builds/scratch_base.luau"), ("pr197", str(args.base))):
+        r = Runner(Path(path).read_bytes(), corpus)
+        f = r.vm.load_chunk("""local chunks = ...
+local per = {}
+for i = 1, #chunks do
+    __CT = { tries = 0, ok = 0, us = 0 }
+    DEC.decompile(chunks[i], {header = false})
+    per[#per + 1] = string.format("%d %d %d %.0f", i, __CT.tries, __CT.ok, __CT.us)
+end
+return table.concat(per, "\\n")""")
+        out = f(r.chunks if hasattr(r, "chunks") else corpus)[0]
+        out = out.as_bytes().decode() if hasattr(out, "as_bytes") else str(out)
+        rows = [list(map(float, l.split())) for l in out.splitlines()]
+        tries = sum(x[1] for x in rows); ok = sum(x[2] for x in rows); us = sum(x[3] for x in rows)
+        print(f"{label}: chunks={len(rows)} tries={tries:.0f} ok={ok:.0f} failed={tries - ok:.0f} "
+              f"tries/chunk={tries / len(rows):.3f} head_us_total={us:.0f}", flush=True)
+        top = sorted(rows, key=lambda x: -x[1])[:10]
+        print("  top chunks (index tries ok us): " + "; ".join(" ".join(f"{v:.0f}" for v in x) for x in top), flush=True)
 
 
 if __name__ == "__main__":

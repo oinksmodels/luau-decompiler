@@ -8247,7 +8247,13 @@ local function tryChainHead(chunk, p, head, leaders, badPc, members)
 	end
 	-- each member adds about two walks (its exit to the target and the path that continues the chain), so the path
 	-- count is linear in members; the budget / blocker shortcuts of later candidates assume the default budget
-	if tryValueRegion(chunk, p, head, leaders, badPc, nil, nil, 120 + 2 * members) then
+	__CT = __CT or { tries = 0, ok = 0, us = 0 }
+	__CT.tries += 1
+	local __t0 = os.clock()
+	local __ok = tryValueRegion(chunk, p, head, leaders, badPc, nil, nil, 120 + 2 * members)
+	__CT.us += (os.clock() - __t0) * 1e6
+	if __ok then
+		__CT.ok += 1
 		return true
 	end
 	for k, name in CHAIN_STATE do
