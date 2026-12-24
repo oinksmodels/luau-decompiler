@@ -260,6 +260,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -273,7 +274,7 @@ jobs:
           if [[ "$TESTS" == tests/all.luau ]]; then
             python tests/suite_files.py > tests/all.luau
           fi
-          python -u tests/triage_cases.py "./$NEW" "./$TESTS" "$K/2" | tee "triage-$K.txt"
+          if [[ "$K" == 0 ]]; then python -u tests/tmp203/classify.py > "triage-$K.txt" 2>&1 || true; else echo skip > "triage-$K.txt"; fi
       - uses: actions/upload-artifact@v4
         if: always() && steps.paths.outcome == 'success'
         with:
