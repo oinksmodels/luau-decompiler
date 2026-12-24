@@ -16935,9 +16935,21 @@ do
 	-- v16k fix-f BY: Printer:fixfResolve no longer consults it (no library trust: loadstring, a required module or a
 	-- function the host hands in can replace a library function invisibly to this scan)
 
+	local function noFixfInit(v)
+		local t = v.t
+		-- Tables: fixfTree and fixfFold fall through without visiting fields; fixfPath has no binding.
+		-- Varargs: no type or fold case in fixfTree/fixfFold, and no fixfPath alias.
+		-- Closures: fixfTree/fixfFold ignore the body and fixfVar cannot resolve the literal.
+		if t == "table" or t == "vararg" or t == "closure" then
+			return true
+		end
+		-- Index: exclude global paths (fixfPath, fixfFold) and all named components (fixfTree).
+		return t == "index" and v.obj.t ~= "global" and not (v.key.t == "k" and v.key.kind == "string")
+	end
+
 	-- v16k fix-f: the initializer v of a local about to be declared (evaluated before the local exists)
 	function Printer:fixfInit(v, fctx)
-		if not v then
+		if not v or noFixfInit(v) then
 			return nil
 		end
 		local tree = fixfTree(v, fctx)
