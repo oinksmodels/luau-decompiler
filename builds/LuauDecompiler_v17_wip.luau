@@ -8164,24 +8164,36 @@ end
 -- to its first, which collapseValueRegions tries over the whole chain before the rest of the run
 local function chainRuns(p, cands)
 	local runHead = {}
-	local first = 1
+	local first, runKey = 1, nil
 	for n = 2, #cands + 1 do
 		local j, prev = cands[n], cands[n - 1]
-		local link = j ~= nil and (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT)
-			and j.a == prev.a and jumpTarget(j) == jumpTarget(prev) and jumpTarget(j) > j.pc
-		local q = prev.pc + prev.size
-		while link and q < j.pc do
-			local i = p.code[q]
-			if jumpTarget(i) or i.op == OP.RETURN then
-				link = false
+		local key = nil
+		if j ~= nil and jumpTarget(j) == jumpTarget(prev) and jumpTarget(j) > j.pc then
+			if (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT) and j.a == prev.a then
+				key = j.a
 			end
-			q += i.size
+			-- #159: a chain of comparisons into one register (`return x ~= 0 and x ~= 1 ...`) sets the register to the
+			-- short-circuit result (LOADB T, k) before each jump instead of testing it
+			local q = prev.pc + prev.size
+			while q < j.pc do
+				local i = p.code[q]
+				if jumpTarget(i) or i.op == OP.RETURN then
+					key = nil
+					break
+				end
+				if key == nil and i.op == OP.LOADB then
+					key = "loadb " .. i.a
+				end
+				q += i.size
+			end
 		end
-		if not link then
+		if key == nil or (runKey ~= nil and key ~= runKey) then
 			if n - 1 - first >= 2 then
 				runHead[n - 1] = first
 			end
-			first = n
+			first, runKey = if key == nil then n else n - 1, key
+		else
+			runKey = key
 		end
 	end
 	return runHead
