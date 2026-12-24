@@ -92,3 +92,40 @@ gives the `src/` location, what never ran, and a source shape that should reach 
   `lap` with `PROFILE`. The harness always passes the same options.
 - `deinline.luau:1772` (error rebuild after a failure inside the de-inline loop) and `blocks.luau:1174`/`1245`
   (retry after an ordering violation in batch mode). These are recovery paths.
+
+## Results after fuzz_r8 (round 1)
+
+Coverage run on the fuzz_r8 branch, at main bc950a7 plus fuzz_r8, 300 seeds per generator:
+[50703284632](https://github.com/oinksmodels/luau-decompiler/actions/runs/50703284632). Covered: 6,924/7,822 counters.
+fuzz_r8 is the only input reaching 194 counters:
+- the lazy def-use mode (gap 8);
+- two SUBRK/DIVRK constant sites (gap 3, now 4/7);
+- the multret register pack and unpack in `Lifter:set` and `Lifter:get` (gap 7).
+
+Gaps 1 and 2 stayed at zero. Gap 9 is at 24/31.
+
+## Judged unreachable from Luau source with this compiler
+
+Later coverage work can skip these counters. Each needs bytecode that the Luau compiler used here (pluau 0.1.2)
+does not emit for any source, or a harness option the tests never pass.
+
+- **Conditional back jumps that close a loop.** This is the `COND_JUMPS` arm of `Structurer:loop` (the
+  `repeat ... until` chain search, `okT` and the node walk) and the capture checks in
+  `Structurer:checkRepeatContinue` that only run on that path.
+  - Luau ends every `while` and `repeat` with an unconditional `JUMPBACK`. The `until` test is a forward
+    conditional jump over it.
+  - A conditional `continue` is compiled as a forward jump to the continue label. That label sits before the loop's
+    own `JUMPBACK`, so the last back edge is never conditional.
+  - fuzz_r8 generated loops whose last statement is a conditional `continue`, inside `repeat` and `while`. None
+    reached the arm.
+- **64-bit integer constants** (`expr.luau` `k.type == "integer"`, `printer.luau` `kind == "integer"`, the
+  `int64` comment) and **`readVar64`**. The compiler emits no integer constants.
+- **Constant table templates** (`bytecode.luau` `K_TABLECONST` and `K_CLASSSHAPE`, `lifter.luau` `tk.values`). These
+  need bytecode version 6+ table constants with values, or class shapes, which this compiler does not produce.
+- **`LOADKX`** (`lifter.luau`, `analysis.luau`). It is only emitted past 32,767 constants in one function. A test
+  could reach it with a generated function of over 32,767 distinct constants, but that is a size stress test, not a
+  shape a generator family should aim at.
+- **Diagnostics and options the harness never passes.** These are the disassembler (`disassembleProto`, `fmtConst`,
+  `Decompiler.disassemble`), `Decompiler._profile` and `lap` under `PROFILE`, and `parseAuto` with an explicit
+  `opcodeKey` or `strict`. They are reachable from a caller, but not through decompiling source-compiled bytecode
+  with the default options.
