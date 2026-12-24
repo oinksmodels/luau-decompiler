@@ -65,3 +65,22 @@ local function f(a)
 	return "hit"
 end
 print(f(0), f(1), f(8), f(9))
+
+--== R159_adjacent_keys
+-- Chains of different kinds next to each other: a comparison chain into one register, one into another register, and
+-- an and / or chain tested in its own register. Each keeps its own operands, order and result.
+local log = {}
+local t = setmetatable({}, { __index = function(_, k)
+	table.insert(log, k)
+	return k ~= "c"
+end })
+local function f(x, y)
+	local a = x ~= 0 and x ~= 1 and x ~= 2 and x ~= 3
+	local b = y == 0 or y == 1 or y == 2 or y == 3
+	local c = t.a and t.b and t.c and t.d
+	local d = a and b and x ~= y and t.e
+	return a, b, c, d
+end
+print(f(5, 2))
+print(f(1, 7))
+print(table.concat(log, " "))

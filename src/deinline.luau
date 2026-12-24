@@ -1807,6 +1807,43 @@ end
 -- each try see the collapsed tail as one instruction, so the size check refuses it after a few operands and every
 -- outer try then walks the whole tail again (superlinear). chainRuns maps the last candidate of a run of 3 or more
 -- to its first, which collapseValueRegions tries over the whole chain before the rest of the run
+-- #159: a chain of comparisons into one register (`return x ~= 0 and x ~= 1 ...`) does not test the register; it sets
+-- it to the short-circuit result (one LOADB T, k without a jump) before each comparison jump. Returns the key of such
+-- a link (nil when the straight-line code between the jumps is anything else)
+local function loadbLinkKey(p, from, to)
+	local T = nil
+	local q = from
+	while q < to do
+		local i = p.code[q]
+		if jumpTarget(i) or i.op == OP.RETURN then
+			return nil
+		end
+		if i.op == OP.LOADB then
+			if T ~= nil then
+				return nil
+			end
+			T = i.a
+		end
+		q += i.size
+	end
+	if T == nil then
+		return nil
+	end
+	q = from
+	while q < to do
+		local i = p.code[q]
+		if i.op ~= OP.LOADB then
+			for _, w in writesOf(i) do
+				if w == T then
+					return nil
+				end
+			end
+		end
+		q += i.size
+	end
+	return "loadb " .. T
+end
+
 local function chainRuns(p, cands)
 	local runHead = {}
 	local first, runKey = 1, nil
@@ -1814,32 +1851,30 @@ local function chainRuns(p, cands)
 		local j, prev = cands[n], cands[n - 1]
 		local key = nil
 		if j ~= nil and jumpTarget(j) == jumpTarget(prev) and jumpTarget(j) > j.pc then
-			if (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT) and j.a == prev.a then
+			if (j.op == OP.JUMPIF or j.op == OP.JUMPIFNOT) and (prev.op == OP.JUMPIF or prev.op == OP.JUMPIFNOT)
+				and j.a == prev.a then
 				key = j.a
-			end
-			-- #159: a chain of comparisons into one register (`return x ~= 0 and x ~= 1 ...`) sets the register to the
-			-- short-circuit result (LOADB T, k) before each jump instead of testing it
-			local q = prev.pc + prev.size
-			while q < j.pc do
-				local i = p.code[q]
-				if jumpTarget(i) or i.op == OP.RETURN then
-					key = nil
-					break
+				local q = prev.pc + prev.size
+				while q < j.pc do
+					local i = p.code[q]
+					if jumpTarget(i) or i.op == OP.RETURN then
+						key = nil
+						break
+					end
+					q += i.size
 				end
-				if key == nil and i.op == OP.LOADB then
-					key = "loadb " .. i.a
-				end
-				q += i.size
+			else
+				key = loadbLinkKey(p, prev.pc + prev.size, j.pc)
 			end
 		end
+		-- a run is one key throughout: a link with another key starts a new run at its first candidate
 		if key == nil or (runKey ~= nil and key ~= runKey) then
 			if n - 1 - first >= 2 then
 				runHead[n - 1] = first
 			end
-			first, runKey = if key == nil then n else n - 1, key
-		else
-			runKey = key
+			first = if key == nil then n else n - 1
 		end
+		runKey = key
 	end
 	return runHead
 end
