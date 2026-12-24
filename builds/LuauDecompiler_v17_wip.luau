@@ -13892,12 +13892,13 @@ function FuncCtx:noteRef(name)
 	local c = self
 	while c do
 		local k = (c.nRefs or 0) + 1
-		local rs = c.refSeq
-		if not rs then
-			rs = {}
-			c.refSeq, c.refName = rs, {}
+		local refs = c.refs
+		if not refs then
+			refs = {}
+			c.refs = refs
 		end
-		rs[k], c.refName[k], c.nRefs = c.seq or 0, name, k
+		-- Dispatch rollback restores the count, not the contents of the shared array.
+		refs[2 * k - 1], refs[2 * k], c.nRefs = c.seq or 0, name, k
 		c = c.parent
 	end
 end
@@ -14353,7 +14354,7 @@ function Printer:hoistChoice(node, fctx, sc, list0, seqAt, stmtOf, reach, decls,
 	-- recorded those names per statement sequence number (FuncCtx:noteRef; statement e's value is printed before its
 	-- names are declared, so it belongs to e's numbers (seqAt[e], seqAt[e + 1]]). Hoist only when none of the names
 	-- is among them and no statement there printed verbatim code (FuncCtx:noteUnknown).
-	local refSeq, refName, nRefs, unknown = fctx.refSeq, fctx.refName, fctx.nRefs or 0, fctx.unknownSeq
+	local refs, nRefs, unknown = fctx.refs, fctx.nRefs or 0, fctx.unknownSeq
 	local function shadows(n, e)
 		local lo, hi = seqAt[n], seqAt[e + 1]
 		for q in unknown or EMPTY_LIST do
@@ -14369,17 +14370,17 @@ function Printer:hoistChoice(node, fctx, sc, list0, seqAt, stmtOf, reach, decls,
 		local a, b = 1, nRefs + 1
 		while a < b do
 			local mid = (a + b) // 2
-			if refSeq[mid] > lo then
+			if refs[2 * mid - 1] > lo then
 				b = mid
 			else
 				a = mid + 1
 			end
 		end
 		for k = a, nRefs do
-			if refSeq[k] > hi then
+			if refs[2 * k - 1] > hi then
 				break
 			end
-			if set[refName[k]] then
+			if set[refs[2 * k]] then
 				return true
 			end
 		end
