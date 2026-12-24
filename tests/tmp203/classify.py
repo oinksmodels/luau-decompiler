@@ -48,36 +48,28 @@ for shard, items in want.items():
                 b = bytes(b)
                 if name in names and h16(b) in need: inputs[h16(b)] = (b, opts)
 kinds = collections.Counter()
-seen = set()
 for shard, items in sorted(want.items()):
     for tag, mode, ih in items:
-        name = tag.split("/")[0]
         if ih not in inputs:
             kinds["UNRECOVERED"] += 1
-            print(tag, mode, "UNRECOVERED")
             continue
         bc, opts = inputs[ih]
-        okA, a, _ = REF.decompile(bc, *opts)
-        okB, b, _ = NEW.decompile(bc, *opts)
-        smA, smB = a.count("state machine"), b.count("state machine")
-        cA, cB = len(CONT.findall(a)), len(CONT.findall(b))
-        if a == b: k = "plain output identical (diff in strict/forced/info fields)"
-        elif smA < smB: k = "STRUCTURED->STATE_MACHINE"
-        elif smA > smB: k = "STATE_MACHINE->STRUCTURED"
-        elif not (okA and okB): k = "ERROR"
-        elif cB < cA: k = "continue->if/else"
-        elif cB == cA: k = "OTHER same continue count"
-        else: k = "MORE continue"
-        if name.startswith("R203_"): k = "new #203 test case: " + k
+        okv, trace = H.run_bytecode(bc)
+        res = []
+        for d in (REF, NEW):
+            ok, text, _ = d.decompile(bc, *opts)
+            if not ok:
+                res.append("decompile-error")
+                continue
+            cbc = H.compile_src(text, 1, 1)
+            if cbc[:1] == b"\x00":
+                res.append("compile-error")
+                continue
+            ok2, tr2 = H.run_bytecode(cbc)
+            res.append("same" if (okv and ok2 and tr2 == trace) else ("vm-not-runnable" if not okv else "DIFFERENT"))
+        k = f"bytecode-runs={okv} ref={res[0]} new={res[1]}"
         kinds[k] += 1
-        print(f"{tag} mode{mode}: {k} cont {cA}->{cB} sm {smA}->{smB}")
-        key = (name, k)
-        if True:
-            seen.add(key)
-            d = list(difflib.unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=60))
-            print("\n".join(d[:400]))
-            print("===== FULL NEW\n" + b)
-        sys.stdout.flush()
+        print(tag, ih, k, flush=True)
 print("##### KINDS")
 for k, v in sorted(kinds.items()):
     print(f"{v:5d} {k}")
