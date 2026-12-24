@@ -5934,3 +5934,38 @@ The nine **XFAIL** rows were `dv` (closed #49), `guards` (#100), `logic` (#99), 
 | returns | O2g0 | 1024 | 2.079 | 2.147 | 2.014 | 2.014 |
 
 </details>
+
+## [Run 51551151201 · attempt 1](https://github.com/oinksmodels/luau-decompiler/actions/runs/51551151201/attempts/1)
+
+- Base: `f89604f2a817b95e1205ffd853b7f7c446a5526e:builds/LuauDecompiler_v17_wip.luau` @ `f89604f2a817b95e1205ffd853b7f7c446a5526e` (sha256 `41d16dc0595d`)
+- Candidate: `builds/LuauDecompiler_v17_wip.luau` @ `d1a0cce3648dc5686a38f0ddfea7e72b9537ca98` (sha256 `3c7e8d79b96a`)
+
+| Family | Config | Max n | CPU p base | CPU p cand | CPU q | Bytes p base | Bytes p cand | Output | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| elseif_locals | O1g2 | 512 | 1.071 | 1.049 | 0.930 | 1.006 | 1.006 | same | PASS  |
+| elseif_locals | O2g0 | 512 | 1.012 | 1.001 | 0.975 | 1.005 | 1.005 | same | PASS  |
+| returns | O1g2 | 1024 | 1.032 | 1.045 | 0.988 | 1.014 | 1.014 | same | PASS  |
+| returns | O2g0 | 1024 | 1.059 | 1.063 | 0.984 | 1.013 | 1.013 | same | PASS  |
+
+<details><summary>Per-doubling ratios</summary>
+
+| Family | Config | n | CPU base | CPU cand | Bytes base | Bytes cand |
+|---|---|---:|---:|---:|---:|---:|
+| elseif_locals | O1g2 | 64 | 1.974 | 1.983 | 1.990 | 1.990 |
+| elseif_locals | O1g2 | 128 | 1.918 | 1.895 | 2.003 | 2.003 |
+| elseif_locals | O1g2 | 256 | 2.052 | 2.052 | 2.011 | 2.011 |
+| elseif_locals | O1g2 | 512 | 2.150 | 2.088 | 2.006 | 2.006 |
+| elseif_locals | O2g0 | 64 | 2.006 | 1.981 | 1.984 | 1.984 |
+| elseif_locals | O2g0 | 128 | 1.968 | 1.977 | 1.999 | 1.999 |
+| elseif_locals | O2g0 | 256 | 1.961 | 1.956 | 2.010 | 2.010 |
+| elseif_locals | O2g0 | 512 | 2.074 | 2.048 | 2.005 | 2.005 |
+| returns | O1g2 | 128 | 1.988 | 2.034 | 2.026 | 2.026 |
+| returns | O1g2 | 256 | 1.987 | 1.940 | 2.049 | 2.049 |
+| returns | O1g2 | 512 | 1.978 | 1.988 | 2.024 | 2.024 |
+| returns | O1g2 | 1024 | 2.113 | 2.142 | 2.015 | 2.015 |
+| returns | O2g0 | 128 | 2.005 | 1.948 | 2.025 | 2.025 |
+| returns | O2g0 | 256 | 1.961 | 1.967 | 2.047 | 2.047 |
+| returns | O2g0 | 512 | 2.083 | 2.092 | 2.023 | 2.023 |
+| returns | O2g0 | 1024 | 2.084 | 2.086 | 2.014 | 2.014 |
+
+</details>
