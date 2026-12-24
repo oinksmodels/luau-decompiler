@@ -242,7 +242,7 @@ local function readVar64(r)
 end
 
 -- v16k opt: instructions of one function (parseChunk; parseAuto decodes once it knows the opcode encoding)
-function decodeCode(words, sizecode, opKeyInverse)
+function decodeCode(words, sizecode, opKeyInverse, noThread)
 	local code = {}
 	local pc = 0
 	local opJumpX, hasJumpX = OP.JUMPX, false -- v16k gen_r5c (CZ): see the trampoline threading below
@@ -271,7 +271,7 @@ function decodeCode(words, sizecode, opKeyInverse)
 	-- exit of a loop that contains them (break, a while test). Not threaded (printed as today, as a state machine): other
 	-- forward jumps -- if / else / elseif and a jump to a loop latch, which is the same bytecode as an `if` ending the
 	-- body -- because the structured path for a huge `if` value region is quadratic (separate performance item).
-	if hasJumpX then
+	if hasJumpX and not noThread then -- noThread: an error-only parse (#206, parseChunk's errorOnly)
 		local isJump = {}
 		for _, n in { "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
 			"JUMPIFNOTLE", "JUMPIFNOTLT", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS", "FORNPREP", "FORNLOOP",
@@ -391,7 +391,8 @@ function decodeCode(words, sizecode, opKeyInverse)
 end
 
 -- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words)
-function parseChunk(bytecode, options, deferDecode)
+-- errorOnly (internal): decode without the JUMPX threading (#206: parseAuto's error path keeps only the error)
+function parseChunk(bytecode, options, deferDecode, errorOnly)
 	local r = Reader.new(bytecode)
 	local version = r:byte()
 	if version == 0 then
@@ -465,7 +466,7 @@ function parseChunk(bytecode, options, deferDecode)
 			r.p = pos
 		end
 		if not deferDecode then
-			p.code = decodeCode(words, sizecode, opKeyInverse)
+			p.code = decodeCode(words, sizecode, opKeyInverse, errorOnly)
 		end
 		p.sizecode = sizecode
 		p.words = words -- opt1: raw words, lets auto-detection re-decode opcodes without a second full parse
@@ -9196,6 +9197,16 @@ local function closureWrittenSet(chunk, p)
 	return set
 end
 
+local function liftEmptyReturn(L, insns, term)
+	if not term or insns[1] ~= term or term.dead or term.pseudo or term.op ~= OP.RETURN or term.b ~= 1
+		or next(L.pending) ~= nil then
+		return nil
+	end
+	-- No operands or pending values: the statement and block order lists are both empty.
+	Lifter.csMaybe = nil
+	return { stmts = { { t = "return", values = {}, pc = term.pc } } }
+end
+
 local findOrderViolationsShared local function buildBlocks(chunk, p, knownLeaders) -- v16k modsplit: cache the callback (module wrappers lose DUPCLOSURE sharing)
 	local leaders = knownLeaders or computeLeaders(p)
 	local blocks, blockAt, blockOf = {}, {}, {}
@@ -9613,6 +9624,12 @@ local findOrderViolationsShared local function buildBlocks(chunk, p, knownLeader
 		local insns = b.insns
 		if #blocks == 1 and not from and not strictOrder then
 			L:checkInlineStack(insns)
+			if #insns == 1 and from == nil and L.inlineStack == nil and not batch and not barrier and not anyNoInline then
+				local res = liftEmptyReturn(L, insns, term)
+				if res then
+					return res
+				end
+			end
 		end
 		local all, checked, found, fv, fvo = {}, 0, false, nil, nil
 		local late, lateMax, lateStop = {}, -math.huge, false -- v16k fix_close: batch attempts (batchStmt)
@@ -10321,11 +10338,13 @@ function Structurer:chain(b, limit)
 	-- resolveTrivial(s0) does not depend on the chain, only the inChain test does: cache the resolved targets
 	-- v16k fix_gij: resolved without marking; only the exits of the chain returned with two exits are marked (below)
 	local resolved = {}
+	local moved = false -- some edge resolved past its start (through a jump block)
 	local function res(s0)
 		local r = resolved[s0]
 		if r == nil then
 			r = self:resolveTrivial(s0, nil, true)
 			resolved[s0] = r
+			moved = moved or r ~= s0
 		end
 		return r
 	end
@@ -10396,12 +10415,13 @@ function Structurer:chain(b, limit)
 	-- Marks of nodes tried and dropped again, or of a chain whose exits all resolve to one place (the caller reverts it
 	-- to its raw edges, whose targets are then printed as branches), hid those blocks' break / continue from
 	-- Structurer:range (`if a then break else break end`, `elseif 1 then else break end break`: R4A_NEW5 = bug AE, J1 f5)
-	if #list == 2 then
+	if #list == 2 and moved then
 		for _, n in nodes do
 			local t = n.term
 			for k = 1, 2 do
 				local s0 = k == 1 and (t.pc + t.size) or jumpTarget(t)
-				if not inChain[s0] then
+				-- exitsOf resolved every such edge with the final inChain: one that stays at s0 passes no jump block
+				if not inChain[s0] and resolved[s0] ~= s0 then
 					self:resolveTrivial(s0, nil)
 				end
 			end
@@ -12696,6 +12716,20 @@ function FuncCtx:uniqueName(base, numbered)
 	local sep = string.match(base, "%d$") and "_" or ""
 	while self:isTaken(base .. sep .. n) do
 		n += 1
+		if n == start + 1 and not hints[base] then
+			-- Ancestor scopes stay active while this child prints. Match the mode's start and
+			-- exact base so lower suffixes use the same separator (e.g. arg1_2).
+			local ancestor = self.parent
+			while ancestor do
+				local allHints = ancestor.nameHint
+				local inherited = allHints and allHints[start][base]
+				if inherited then
+					n = math.max(n, inherited)
+					break
+				end
+				ancestor = ancestor.parent
+			end
+		end
 	end
 	hints[base] = n
 	return base .. sep .. n
@@ -14878,6 +14912,9 @@ function Printer:block(stmts, fctx, out, noScope, beforePop)
 			self.overLimit = self.overLimit or {}
 			self.overLimit[fctx.p.id] = true
 		end
+	elseif node.sc then
+		local parent = fctx.blockStack[#fctx.blockStack]
+		node.ifArm = parent.stmts[parent.index].t == "if"
 	end
 	if not noScope then
 		fctx:popScope()
@@ -15043,6 +15080,22 @@ function Printer:tightWrapCuts(node, fctx, wraps, stmtOf, reach)
 	end
 end
 
+-- The plan list of a block that adds no wraps, shared per peak: placeWraps, planD and planX only read node.opts* (planX
+-- clones a list before extending it), and a plan without wraps is never compared with node.tightWraps.
+function Printer:emptyPlan(peak)
+	local plans = self.emptyPlans
+	if not plans then
+		plans = {}
+		self.emptyPlans = plans
+	end
+	local opts = plans[peak]
+	if not opts then
+		opts = { { wraps = {}, peak = peak } }
+		plans[peak] = opts
+	end
+	return opts
+end
+
 -- v16k fix_scopes: the candidate wraps of one block, as node.opts = { { wraps = { {a, b}, ... }, peak = P }, ... }:
 -- opts[1] is the v13b choice (no wraps when the block declares at most WRAP_LIMIT locals), opts[2] (only when
 -- opts[1] exceeds Luau's limit and opts[2] does better) the exact choice. peak = the most locals active at any point
@@ -15056,7 +15109,8 @@ function Printer:wrapScopes(node, fctx, sc, list0, seqAt, active)
 	local own = active + #sc.list - list0
 	-- A leaf with no declarations cannot lower its inherited peak, even above the limit.
 	if #node.kids == 0 and (own <= WRAP_LIMIT or own == active) then
-		local opts = { { wraps = {}, peak = own } }
+		local plans = self.emptyPlans
+		local opts = plans and plans[own] or self:emptyPlan(own)
 		node.peak, node.hpeak, node.cpeak, node.dpeak = own, own, own, own
 		node.opts, node.optsB, node.optsC, node.optsD = opts, opts, opts, opts
 		return
@@ -15749,6 +15803,12 @@ function Printer:hoistChoice(node, fctx, sc, list0, seqAt, stmtOf, reach, decls,
 	return wraps, p, adjAt
 end
 
+-- An if arm already supplies this entire scope. Keep the planned local ends, but omit the extra do/end.
+local function redundantArmWrap(node, opts, pick, w)
+	return node.ifArm and pick == opts[1] and #pick.wraps == 1 and w[1] == 1 and w[2] == node.N
+		and not node.tightWraps and not w.recs and not pick.adjAt
+end
+
 -- v16k fix_scopes: choose the wraps of every block of the tree, outermost first, and insert them into out in one pass.
 -- A block keeps the v13b choice (opts[1]: the output of earlier versions) whenever it stays within Luau's limit once
 -- the enclosing blocks' chosen wraps have ended their locals (`closedAbove`); otherwise it takes its best choice, which
@@ -15784,7 +15844,7 @@ function Printer:placeWraps(root)
 		end
 		-- closedAt[m] = this block's locals ended by the picked wraps before statement m (D1: minus the ones hoisted
 		-- ahead of their statement, pick.adjAt)
-		local closedAt = pick.adjAt or {}
+		local closedAt = pick.adjAt or (#pick.wraps > 0 and {} or EMPTY_LIST) -- written only below, with wraps
 		if #pick.wraps > 0 then
 			local endsAt = {}
 			local wraps = if node.tightWraps and pick.wraps == node.opts[1].wraps then node.tightWraps else pick.wraps
@@ -15827,8 +15887,10 @@ function Printer:placeWraps(root)
 					endsAt[w[2]] = endsAt[w[2]] or {}
 					table.insert(endsAt[w[2]], w[1])
 				end
-				table.insert(found, { first = node.lineAt[w[1]] + 1, last = node.lineAt[w[2] + 1], ind = node.indent,
-					recs = w.recs })
+				if not redundantArmWrap(node, opts, pick, w) then
+					table.insert(found, { first = node.lineAt[w[1]] + 1, last = node.lineAt[w[2] + 1], ind = node.indent,
+						recs = w.recs })
+				end
 			end
 			if not pick.adjAt then
 				local gone, closed, decls = {}, 0, node.decls
@@ -16053,7 +16115,7 @@ function Printer:hoist(s, fctx, out)
 	if frame and frame.stmts[frame.index] == s then
 		frame.hoist = hoist
 	end
-	if not hoist then
+	if not hoist or next(hoist) == nil then
 		return
 	end
 	local names = {}
@@ -16822,20 +16884,43 @@ function FuncCtx:defsWithin(r, s, m)
 		end
 		p.defPcs = defs
 	end
-	local key = r .. ":" .. s .. ":" .. m
-	local res = cache[key]
+	-- per register, then per range (numeric keys: no key string per call)
+	local byReg = cache[r]
+	if not byReg then
+		byReg = {}
+		cache[r] = byReg
+	end
+	local byS = byReg[s]
+	if not byS then
+		byS = {}
+		byReg[s] = byS
+	end
+	local res = byS[m]
 	if res == nil then
 		res = true
-		for _, q in p.defPcs[r] or EMPTY_LIST do
-			if q >= s and q < m then
-				local lo, hi = p.webSpan(p.webOf(q, r))
-				if not (lo and hi and lo >= s and hi < m) then
-					res = false
-					break
-				end
+		-- defPcs lists are in pc order (p.insns): the definitions in [s, m) are one run, found by binary search
+		local list = p.defPcs[r] or EMPTY_LIST
+		local lo, hi = 1, #list + 1
+		while lo < hi do
+			local mid = (lo + hi) // 2
+			if list[mid] < s then
+				lo = mid + 1
+			else
+				hi = mid
 			end
 		end
-		cache[key] = res
+		for k = lo, #list do
+			local q = list[k]
+			if q >= m then
+				break
+			end
+			local wlo, whi = p.webSpan(p.webOf(q, r))
+			if not (wlo and whi and wlo >= s and whi < m) then
+				res = false
+				break
+			end
+		end
+		byS[m] = res
 	end
 	return res
 end
@@ -16889,6 +16974,13 @@ local function otherWeb(fctx, var, r, pc, values)
 		end
 		nested = true
 	end
+	-- v16j: with debug info, a write while a debug local of r is live assigns that local: it never starts another
+	-- variable, whatever the value looks like (`x = tmp` / `y = x` in a swap, a temporary moved into x at -O0;
+	-- style_names SN001-SN005). (Checked before the value walks below: every check up to the web test only rejects,
+	-- and none has side effects, so their order does not change the result.)
+	if liveLocvar(p, r, pc) then
+		return false
+	end
 	-- `x = x + 1`: the new value reads the old one -> an update of the same variable
 	-- v16k fix_k (AP): not when the value captures r BY VALUE: Luau copies a local into a closure only when that local
 	-- is never assigned again, so this write starts another variable (two O2-inlined IIFEs reusing one temporary:
@@ -16897,12 +16989,6 @@ local function otherWeb(fctx, var, r, pc, values)
 	-- A discarded lift can only leave an extra candidate for the exact expression check.
 	local captured = values and p.valueCaptured and p.valueCaptured[r] and capturesByValue(values, r)
 	if not captured and values and MENTIONS_REG and MENTIONS_REG(values, r) then
-		return false
-	end
-	-- v16j: with debug info, a write while a debug local of r is live assigns that local: it never starts another
-	-- variable, whatever the value looks like (`x = tmp` / `y = x` in a swap, a temporary moved into x at -O0;
-	-- style_names SN001-SN005)
-	if liveLocvar(p, r, pc) then
 		return false
 	end
 	local w = p.webOf(pc, r)
@@ -18078,6 +18164,15 @@ do
 		if not v then
 			return nil
 		end
+		-- A call of anything but a typed or folded builtin (or `str`:format) has no type, alias or fold: the walks below
+		-- would return nil
+		if v.t == "call" then
+			local path = not v.method and fixfPath(v.fn, fctx)
+			if not (path and (FIXF_BUILTIN[path] or FIXF_FOLD[path] or path == fctx.printer.options.vectorCtor))
+				and v.method ~= "format" then
+				return nil
+			end
+		end
 		local tree = fixfTree(v, fctx)
 		local path = fixfPath(v, fctx)
 		if not (path and FIXF_BUILTIN[path]) then
@@ -18159,7 +18254,8 @@ do
 					return cached
 				end
 				pureMemo[tr.v] = false
-				local ok = not tr.v.fixfWritten and pureNumTree(tr.v.fixfTree)
+				local ok = not tr.v.fixfWritten
+					and ((tr.v.fixfLoop and not tr.v.fixfTree) or pureNumTree(tr.v.fixfTree))
 				pureMemo[tr.v] = ok
 				return ok
 			elseif tr.op == "neg" then
@@ -18176,7 +18272,7 @@ do
 			elseif t == "reg" or t == "upval" then
 				local v = fixfVar(a, fctx)
 				if not v or not v.fixfFolds or v.fixfWritten or v.fixfFolds == FIXF_PARAM
-					or not pureNumTree(v.fixfTree) then
+					or not ((v.fixfLoop and not v.fixfTree) or pureNumTree(v.fixfTree)) then
 					return nil
 				end
 				return fixfNumber(fixfFold(a, fctx))
@@ -19628,6 +19724,15 @@ parseAuto = function(bytecode, options)
 	-- their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same
 	-- decisions as the two full parses below, which remain for inputs where neither decoding works (exact error).
 	local okS, chunk = pcall(parseChunk, bytecode, options, true)
+	-- #206: if this structural parse fails, both full parses below fail too (they only add opcode decoding) and the
+	-- result is error(plain): raise it from one plain parse without the unused JUMPX threading. One that succeeds
+	-- falls through to the full path.
+	if not okS then
+		local okE, e = pcall(parseChunk, bytecode, options, nil, true)
+		if not okE then
+			error(e, 0)
+		end
+	end
 	if okS then
 		local inv = inverseMod256(ROBLOX_OPCODE_KEY)
 		local bP, bR = badCountWithKey(chunk, nil), badCountWithKey(chunk, inv)
