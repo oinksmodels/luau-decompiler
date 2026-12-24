@@ -50,21 +50,27 @@ def classify(a, b):
     if not a[0] or a[:1] != b[:1] or a[2:] != b[2:]:
         return "other"
     old, new_text = a[1], b[1]
-    i = j = 0
-    while True:
-        pos = old.find("({})", i)
-        if pos < 0:
-            return "ungroup" if old[i:] == new_text[j:] else "other"
-        if not new_text.startswith(old[i:pos], j):
-            return "other"
-        j += pos - i
-        if new_text.startswith("({})", j):
-            j += 4
-        elif new_text.startswith("{}", j):
+    i = j = depth = 0
+    kinds = set()
+    while i < len(old):
+        if j < len(new_text) and old[i] == new_text[j]:
+            i += 1
+            j += 1
+        elif old.startswith("({})", i) and new_text.startswith("{}", j):
+            kinds.add("direct")
+            i += 4
             j += 2
+        elif old.startswith("(setmetatable({},", i) and new_text.startswith("setmetatable({},", j):
+            kinds.add("setmt")
+            depth += 1
+            i += 1
+        elif depth and old[i-1:i+1] == "))":
+            depth -= 1
+            i += 1
         else:
+            print("MISMATCH", repr(old[max(0,i-50):i+70]), repr(new_text[max(0,j-50):j+70]))
             return "other"
-        i = pos + 4
+    return "+".join(sorted(kinds)) if not depth and j == len(new_text) else "other"
 n = diff = 0
 def cmp(tag, bc, modes, opts):
     global n, diff
@@ -74,7 +80,7 @@ def cmp(tag, bc, modes, opts):
         if a != b:
             kind = classify(a, b)
             changes[kind, tag.rsplit("/", 1)[-1], m] += 1
-            if kind != "ungroup" or m == 1:
+            if kind == "other" or m == 1:
                 print("REVIEW", tag, m, kind)
             diff += 1; print("DIFF", tag, "mode", m, repr(a)[:160], "|", repr(b)[:160], "@@",
                              f"in={h16(bc)} ref={h16(repr(a))} new={h16(repr(b))}", flush=True)
