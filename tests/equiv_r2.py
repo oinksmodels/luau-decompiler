@@ -45,32 +45,54 @@ return ok, r, tostring(DEC.lastErrorCount), tostring(i.detection), tostring(i.tr
     return run
 ref, new = mk(ref_b), mk(new_b)
 from collections import Counter
+import re
+from itertools import zip_longest
 changes = Counter()
-def classify(a, b):
-    if not a[0] or a[:1] != b[:1] or a[2:] != b[2:]:
-        return "other"
-    old, new_text = a[1], b[1]
-    i = j = depth = 0
-    kinds = set()
-    while i < len(old):
-        if j < len(new_text) and old[i] == new_text[j]:
-            i += 1
-            j += 1
-        elif old.startswith("({})", i) and new_text.startswith("{}", j):
-            kinds.add("direct")
-            i += 4
-            j += 2
-        elif old.startswith("(setmetatable({},", i) and new_text.startswith("setmetatable({},", j):
-            kinds.add("setmt")
-            depth += 1
-            i += 1
-        elif depth and old[i-1:i+1] == "))":
-            depth -= 1
-            i += 1
-        else:
-            print("MISMATCH", repr(old[max(0,i-50):i+70]), repr(new_text[max(0,j-50):j+70]))
-            return "other"
-    return "+".join(sorted(kinds)) if not depth and j == len(new_text) else "other"
+sites = Counter()
+decl = re.compile(r"^(\t*)local [a-zA-Z_]\w* = ")
+def classify(a, b, tag, m, bc):
+    mode = (tag.rsplit("/", 1)[-1], m)
+    lines = a[1].split("\n")
+    candidate = b[1].split("\n")
+    stack = []
+    counts = Counter()
+    for n, (old, new_line) in enumerate(zip(lines, candidate)):
+        if old == new_line:
+            continue
+        match = decl.match(old)
+        if match:
+            start = match.end()
+            if old[start:] == "({})" and new_line == old[:start] + "{}":
+                counts["direct"] += 1
+                lines[n] = new_line
+                continue
+            if old.startswith("(setmetatable({}, ", start):
+                bare = old[:start] + old[start+1:]
+                if old.endswith("))") and bare[:-1] == new_line:
+                    counts["setmt"] += 1
+                    lines[n] = new_line
+                    continue
+                if bare == new_line:
+                    stack.append(match[1])
+                    lines[n] = bare
+                    continue
+        if (stack and old.startswith(stack[-1]) and not old.startswith(stack[-1] + "\t")
+                and old.endswith("))") and old[:-1] == new_line):
+            stack.pop()
+            counts["setmt"] += 1
+            lines[n] = old[:-1]
+    if (not stack and counts and a[0] and a[:1] == b[:1] and a[2:] == b[2:]
+            and "\n".join(lines) == b[1] and m != 1):
+        for kind, count in counts.items():
+            sites[kind, *mode] += count
+        return "+".join(sorted(counts))
+    for n, (x, y) in enumerate(zip_longest(a[1].split("\n"), candidate), 1):
+        if x != y:
+            print("REVIEW", tag, m, h16(bc), n, repr(x), repr(y))
+            break
+    else:
+        print("REVIEW", tag, m, h16(bc), "metadata", a[:1]+a[2:], b[:1]+b[2:])
+    return "other"
 n = diff = 0
 def cmp(tag, bc, modes, opts):
     global n, diff
@@ -78,10 +100,8 @@ def cmp(tag, bc, modes, opts):
         n += 1
         a, b = ref(bc, m, opts), new(bc, m, opts)
         if a != b:
-            kind = classify(a, b)
+            kind = classify(a, b, tag, m, bc)
             changes[kind, tag.rsplit("/", 1)[-1], m] += 1
-            if kind == "other" or m == 1:
-                print("REVIEW", tag, m, kind)
             diff += 1; print("DIFF", tag, "mode", m, repr(a)[:160], "|", repr(b)[:160], "@@",
                              f"in={h16(bc)} ref={h16(repr(a))} new={h16(repr(b))}", flush=True)
 programs = list(H.load_cases(path)) + [(f"fuzz{s}", F.gen(s)) for s in range(nf)]
@@ -112,4 +132,5 @@ for name, src in programs:
             for _ in range(rng.randint(1, 4)): b[rng.randrange(1, len(b))] = rng.randrange(256)
             cmp(f"{name}/corrupt", bytes(b), (0,), opts)
 print("GROUPING", sorted(changes.items()))
+print("SITES", sorted(sites.items()))
 print(f"compared {n} results, {diff} differ"); print("# COMPLETE", flush=True)
