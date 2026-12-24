@@ -3753,20 +3753,43 @@ function FuncCtx:defsWithin(r, s, m)
 		end
 		p.defPcs = defs
 	end
-	local key = r .. ":" .. s .. ":" .. m
-	local res = cache[key]
+	-- per register, then per range (numeric keys: no key string per call)
+	local byReg = cache[r]
+	if not byReg then
+		byReg = {}
+		cache[r] = byReg
+	end
+	local byS = byReg[s]
+	if not byS then
+		byS = {}
+		byReg[s] = byS
+	end
+	local res = byS[m]
 	if res == nil then
 		res = true
-		for _, q in p.defPcs[r] or EMPTY_LIST do
-			if q >= s and q < m then
-				local lo, hi = p.webSpan(p.webOf(q, r))
-				if not (lo and hi and lo >= s and hi < m) then
-					res = false
-					break
-				end
+		-- defPcs lists are in pc order (p.insns): the definitions in [s, m) are one run, found by binary search
+		local list = p.defPcs[r] or EMPTY_LIST
+		local lo, hi = 1, #list + 1
+		while lo < hi do
+			local mid = (lo + hi) // 2
+			if list[mid] < s then
+				lo = mid + 1
+			else
+				hi = mid
 			end
 		end
-		cache[key] = res
+		for k = lo, #list do
+			local q = list[k]
+			if q >= m then
+				break
+			end
+			local wlo, whi = p.webSpan(p.webOf(q, r))
+			if not (wlo and whi and wlo >= s and whi < m) then
+				res = false
+				break
+			end
+		end
+		byS[m] = res
 	end
 	return res
 end
@@ -3820,6 +3843,13 @@ local function otherWeb(fctx, var, r, pc, values)
 		end
 		nested = true
 	end
+	-- v16j: with debug info, a write while a debug local of r is live assigns that local: it never starts another
+	-- variable, whatever the value looks like (`x = tmp` / `y = x` in a swap, a temporary moved into x at -O0;
+	-- style_names SN001-SN005). (Checked before the value walks below: every check up to the web test only rejects,
+	-- and none has side effects, so their order does not change the result.)
+	if liveLocvar(p, r, pc) then
+		return false
+	end
 	-- `x = x + 1`: the new value reads the old one -> an update of the same variable
 	-- v16k fix_k (AP): not when the value captures r BY VALUE: Luau copies a local into a closure only when that local
 	-- is never assigned again, so this write starts another variable (two O2-inlined IIFEs reusing one temporary:
@@ -3828,12 +3858,6 @@ local function otherWeb(fctx, var, r, pc, values)
 	-- A discarded lift can only leave an extra candidate for the exact expression check.
 	local captured = values and p.valueCaptured and p.valueCaptured[r] and capturesByValue(values, r)
 	if not captured and values and MENTIONS_REG and MENTIONS_REG(values, r) then
-		return false
-	end
-	-- v16j: with debug info, a write while a debug local of r is live assigns that local: it never starts another
-	-- variable, whatever the value looks like (`x = tmp` / `y = x` in a swap, a temporary moved into x at -O0;
-	-- style_names SN001-SN005)
-	if liveLocvar(p, r, pc) then
 		return false
 	end
 	local w = p.webOf(pc, r)
