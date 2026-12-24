@@ -4783,7 +4783,11 @@ return t, z
 --@ present: ({})
 local z, t = 0, {}
 return function()
-	return function() t.c, t.on = z, z end
+	return function()
+		t.c = 1
+		t.on = 2
+		return z
+	end
 end
 
 --== DG193_STYLE_FUNCTION
