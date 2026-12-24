@@ -150,6 +150,20 @@ def main():
         parser.error("reps must be positive and fuzz must be non-negative")
     # TEMPORARY (#159): chain head tries on the speed corpus.
     corpus, digest = make_corpus(args.frozen, args.fuzz)
+    from scale_r3 import FAMILIES, compile_src
+    controls = [compile_src(FAMILIES[f].source(16), 2, 0) for f in ("logic", "comparisons", "dv")]
+    for label, path in (("pr187", "builds/scratch_base.luau"), ("pr197", str(args.base))):
+        r = Runner(Path(path).read_bytes(), controls)
+        f = r.vm.load_chunk("""local chunks = ...
+local per = {}
+for i = 1, #chunks do
+    __CT = { tries = 0, ok = 0, us = 0 }
+    DEC.decompile(chunks[i], {header = false})
+    per[#per + 1] = string.format("%d/%d", __CT.tries, __CT.ok)
+end
+return table.concat(per, " ")""")
+        out = f(r.chunks)[0]
+        print(f"control {label} logic/comparisons/dv tries/ok: {out.as_bytes().decode() if hasattr(out, 'as_bytes') else out}", flush=True)
     for label, path in (("pr187", "builds/scratch_base.luau"), ("pr197", str(args.base))):
         r = Runner(Path(path).read_bytes(), corpus)
         f = r.vm.load_chunk("""local chunks = ...
