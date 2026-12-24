@@ -4720,3 +4720,76 @@ local function f(x, y, c)
 	return 0
 end
 print(f(1, 2, true), f(2, 2, false), f(2, 3, false), f(1, 3, true))
+
+--== DG193_STYLE_DYNAMIC_CAPTURE
+--@ absent: ({})
+local cache = {}
+local seen = {}
+local function add(k, v)
+	cache[k] = v
+	seen[#seen + 1] = k
+end
+return add
+
+--== DG193_STYLE_GENERIC_LOOP
+--@ absent: ({})
+local function build(list)
+	local out = {}
+	for i, v in list do
+		out[v] = i
+	end
+	return out
+end
+return build
+
+--== DG193_STYLE_NONPREDICTING
+--@ configs: O0g1 O1g1 O1g2
+--@ absent: ({})
+local z, t = 0, {}
+return function()
+	t[2] = z
+	t["not a field"] = z
+	for i = 1, 17 do t[i] = z end
+	return t
+end
+
+--== DG193_STYLE_FIELDS
+--@ configs: O0g1 O1g1 O1g2
+--@ present: ({})
+local function build(a)
+	local z, t = 0, {}
+	t.c = a
+	t.on = a
+	return z, t
+end
+return build
+
+--== DG193_STYLE_FIRST_INDEX
+--@ configs: O0g1 O1g1 O1g2
+--@ present: ({})
+local z, t = 0, {}
+t[1] = z
+return t, z
+
+--== DG193_STYLE_LOOP_INDEX
+--@ configs: O0g1 O1g1 O1g2
+--@ present: ({})
+local z, t = 0, {}
+for i = 1, 4 do t[i] = z end
+return t, z
+
+--== DG193_STYLE_NESTED
+--@ configs: O0g1 O1g1 O1g2
+--@ present: ({})
+local z, t = 0, {}
+return function()
+	return function() t.c, t.on = z, z end
+end
+
+--== DG193_STYLE_FUNCTION
+--@ configs: O0g1 O1g1 O1g2
+--@ present: ({})
+local z, t = 0, {}
+function t.m() return z end
+function t:n() return self.m() end
+return t, z
