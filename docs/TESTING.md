@@ -298,7 +298,14 @@ reference execution at all nine configurations.
 - Functions with enough definitions and reads of one local to switch def-use analysis to its lazy mode.
 - Method calls on copied receivers inside value expressions.
 
-Every loop has an iteration cap. CI runs seeds 0–29 at all nine configs.
+From seed 1000000 the cycle covers `reverse_const`, `method_order` and three
+round-2 families:
+- O0 powers whose operands come from `k - x` and `k / x` chains.
+- Copies of by-reference captured locals used as method receivers, constructor keys and index objects next to a
+  call that changes them.
+- Upvalues written by another closure and read in builtin calls next to constructors and method calls.
+
+Every loop has an iteration cap. CI runs seeds 0–29 and 1000000–1000029 at all nine configs.
 
 ## Reducing a failure (`reduce.yml`)
 

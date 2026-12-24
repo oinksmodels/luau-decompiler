@@ -176,7 +176,8 @@ class WorkflowTools(unittest.TestCase):
                     self.assertIn("\n=> RET ", trace)
 
     def test_r8_reference(self):
-        seeds = range(6 * len(fuzz_r8.FAMILIES))
+        seeds = [*range(6 * len(fuzz_r8.FAMILIES)),
+                 *range(fuzz_r8.ROUND2_START, fuzz_r8.ROUND2_START + 6 * len(fuzz_r8.ROUND2))]
         for seed in seeds:
             src = source_for("", "", "fuzz_r8", seed)
             self.assertEqual(src, fuzz_r8.gen(seed))

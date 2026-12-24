@@ -14,6 +14,11 @@ Families (seed % 5), from the first coverage map (docs/COVERAGE_R1.md):
                    analysis to its lazy mode
   method_order     method calls on copied receivers and constructors inside value expressions, with observable
                    evaluation order
+From seed 1000000 the cycle (seed % 5) is reverse_const, method_order and three families for the remaining gaps:
+  pow_chain        O0 POW with exponents of 2, 0.5 or 3 whose base or exponent comes from SUBRK / DIVRK chains
+  late_copy        copies of a local captured by reference and changed by a call in the same expression: method
+                   receivers, constructor keys, index objects
+  late_upvalue     an upvalue written by another closure, read in a builtin call next to constructors and method calls
 
 Every observable is printed through show() (tables, functions and threads print as their type names) or report()
 (error positions stripped). Every loop has an iteration cap.
@@ -207,10 +212,108 @@ def method_order(r):
     return lines
 
 
+def pow_chain(r):
+    # O0 POW with a constant exponent of 2, 0.5 or 3: the exponent or base register is defined by a chain that goes
+    # through SUBRK / DIVRK (constant on the left). Chains are kept short-lived (no reassignment) so they count as
+    # constants of the source, or reassigned so they do not. Compiled at O0 the exponent stays a POW operand.
+    lines = list(PRELUDE)
+    k = r.randint(4, 40)
+    x = r.randint(1, 3)
+    target = r.choice([2, 3, 0.5])
+    if target == 0.5:
+        e_def = r.choice([f"1 / (x + x)", f"{x} / (x * 2)", f"{2 * x} / (x * 4)"])
+    else:
+        t = int(target)
+        e_def = r.choice([f"{x + t} - x", f"{x * t} / x", f"{k} - ({k - t - x} + x)", f"{k} - (x + {k - t - x})"])
+    base = r.choice([f"{k} - x", f"{k} / x", f"{k} - x * 2", "b0", f"({k} - x) * 1"])
+    reassign = r.random() < 0.4
+    body = [f"local x = {x}", f"local b0 = {r.randint(2, 7)}", f"local e = {e_def}", f"local b = {base}"]
+    if reassign:
+        body.insert(1, "if false then x = 0 end")
+    uses = [
+        "local y = b ^ e",
+        "local z = 2 ^ e",
+        f"local w = ({k} - x) ^ e",
+        f"local v = b ^ ({e_def})",
+        f"local u = ({k} / x) ^ e",
+        "local s = b ^ (e)",
+    ]
+    picks = r.sample(uses, r.randint(2, 4))
+    body += picks
+    names = [u.split()[1] for u in picks]
+    body.append(f"show(e, b, {', '.join(names)})")
+    if r.random() < 0.5:
+        body += ["local function get()", f"    return b ^ e, ({k} - x) ^ e", "end", "show(get())"]
+    lines += ["local function run()", *block(body, 4), "end", "run()", "report(pcall(run))"]
+    return lines
+
+
+def late_copy(r):
+    # A local captured by reference and written by a callee; a copy of it is used next to a call that changes the
+    # local: as a method receiver, a table key, or inside a nested constructor/method expression.
+    lines = list(PRELUDE)
+    lines += ["local O = {tag = \"old\"}", "function O.m(self, v, w)", '    return self.tag .. tostring(v) .. tostring(w)',
+              "end", "local function swapO()", "    O = {tag = \"new\", m = O.m}", '    return "!"', "end",
+              "local K = \"a\"", "local function swapK()", '    K = "b"', "    return 1", "end",
+              "local T = {10, 20}", "local function swapT()", "    T = {30, 40}", "    return 1", "end"]
+    shapes = [
+        ["local o = O", "show(o:m(swapO()))"],
+        ["local o = O", "show(o:m(1, swapO()))"],
+        ["local o = O", "local v = (o:m(swapO())) .. \"x\"", "show(v)"],
+        ["local o = O", "local v = if T[1] > 0 then o:m(swapO()) else nil", "show(v)"],
+        ["local k = K", "local u = {[k] = swapK()}", "show(u.a, u.b, K)"],
+        ["local k = K", "local u = {n = 1, [k] = swapK(), m = 2}", "show(u.a, u.b, K)"],
+        ["local k = K", "local v = T[1] > 0 and {[k] = swapK()} or nil", "show(v and v.a, v and v.b)"],
+        ["local t = T", "show(t[swapT()], T[1])"],
+        ["local o = O", "local u = {o:m(swapO()), [K] = 1}", "show(u[1], u.a)"],
+        ["local o = O", "local k = K", "local u = {o:m(swapK()), [k] = swapO()}", "show(u[1], u.a, u.b)"],
+    ]
+    body = []
+    for shape in r.sample(shapes, r.randint(2, 4)):
+        body += ["do", *block(shape, 4), "end"]
+    lines += ["local function run()", *block(body, 4), "end", "run()",
+              "O, K, T = {tag = \"again\", m = O.m}, \"a\", {5, 6}", "run()"]
+    return lines
+
+
+def late_upvalue(r):
+    # An upvalue that another closure writes, read inside a builtin call next to an argument with a call (the late
+    # order check), with constructors and method calls as the other operands.
+    lines = list(PRELUDE)
+    lines += ["local Obj = {}", "Obj.__index = Obj", "function Obj:get(v) return (v or 0) + 1 end",
+              "local obj = setmetatable({}, Obj)", "local function make()", "    local x = 1",
+              "    local function bump()", "        x += 10", "        return 0", "    end",
+              "    local function read()"]
+    args = [
+        "{bump()}",
+        "{k = bump()}",
+        "{[bump()] = 1}",
+        "obj:get(bump())",
+        "#{bump(), 2}",
+        "(obj:get(bump()))",
+        "({bump()})[1]",
+    ]
+    calls = []
+    for _ in range(r.randint(2, 4)):
+        a = r.choice(args)
+        calls.append(r.choice([f"math.max(x, {a} == nil and 0 or 1)", f"math.max(x, #{{{a}}})",
+                               f"select(\"#\", x, {a})", f"math.min(x, type({a}) == \"table\" and 5 or 6)",
+                               f"tostring(x, {a})"]))
+    lines += [f"        return {', '.join(calls)}, x", "    end", "    return read", "end",
+              "local f = make()", "show(f())", "show(f())"]
+    return lines
+
+
 FAMILIES = (repeat_until, reverse_const, multret_kept, long_linear, method_order)
+# Seeds from ROUND2_START add families for the remaining SUBRK/DIVRK and value-region/evaluation-order gaps;
+# earlier seeds keep their programs.
+ROUND2_START = 1_000_000
+ROUND2 = (reverse_const, method_order, pow_chain, late_copy, late_upvalue)
 
 
 def family_for(seed):
+    if seed >= ROUND2_START:
+        return ROUND2[seed % len(ROUND2)]
     return FAMILIES[seed % len(FAMILIES)]
 
 
