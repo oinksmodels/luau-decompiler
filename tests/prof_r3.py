@@ -148,14 +148,19 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    # TEMPORARY (#159): long chain outputs.
+    import harness_r3 as H
+    from pathlib import Path as P
+    cases = dict(H.parse_cases(P("tests/regress.d/0159-comparison-chains.luau").read_text()))
+    out = {}
+    for label, path in (("pr187", ".scratch/ref.luau"), ("pr197", str(args.base))):
+        r = Runner(P(path).read_bytes(), [])
+        f = r.vm.load_chunk("local bc = ... return DEC.decompile(bc, {header = false})")
+        for name in ("R159_long_returned_chain", "R159_if_condition_chain", "R159_adjacent_keys"):
+            for o, g in ((0, 0), (1, 2), (2, 0)):
+                x = f(r.vm.create_string(H.compile_src(cases[name], o, g)))[0]
+                x = x.as_bytes().decode() if hasattr(x, "as_bytes") else str(x)
+                print(f"===== {label} {name} O{o}g{g}\n{x}", flush=True)
 
 
 if __name__ == "__main__":

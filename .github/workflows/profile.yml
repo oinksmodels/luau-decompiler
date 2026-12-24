@@ -37,7 +37,8 @@ jobs:
           CANDIDATE: ${{ inputs.candidate || 'builds/LuauDecompiler_v17_wip.luau' }}
         run: |
           set -o pipefail
-          python tests/prof_r3.py --reps 6 -- "$BASE" "$CANDIDATE" | tee profile.txt
+          mkdir -p .scratch && git fetch -q origin oinkskibidi-and-or-chain-value-regions && git show FETCH_HEAD:builds/LuauDecompiler_v17_wip.luau > .scratch/ref.luau
+          python tests/prof_r3.py "$CANDIDATE" | tee profile.txt
           {
             echo '```text'
             cat profile.txt
