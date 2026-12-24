@@ -47,27 +47,40 @@ for shard, items in want.items():
                 for _ in range(rng.randint(1, 4)): b[rng.randrange(1, len(b))] = rng.randrange(256)
                 b = bytes(b)
                 if name in names and h16(b) in need: inputs[h16(b)] = (b, opts)
+import os, pickle, tempfile
 kinds = collections.Counter()
+CHILD = r"""
+import sys, pickle
+sys.path.insert(0, "tests")
+import harness_r3 as H
+bc, opts = pickle.load(open(sys.argv[1], "rb"))
+okv, trace = H.run_bytecode(bc)
+res = []
+for path in ("/tmp/ref.luau", "builds/LuauDecompiler_v17_wip.luau"):
+    d = H.Decompiler(path)
+    ok, text, _ = d.decompile(bc, *opts)
+    if not ok:
+        res.append("decompile-error"); continue
+    cbc = H.compile_src(text, 1, 1)
+    if cbc[:1] == b"\x00":
+        res.append("compile-error"); continue
+    ok2, tr2 = H.run_bytecode(cbc)
+    res.append("same" if (okv and ok2 and tr2 == trace) else ("orig-not-runnable" if not okv else "DIFFERENT"))
+print(f"bytecode-runs={okv} ref={res[0]} new={res[1]}")
+"""
+open("/tmp/child.py", "w").write(CHILD)
 for shard, items in sorted(want.items()):
     for tag, mode, ih in items:
         if ih not in inputs:
             kinds["UNRECOVERED"] += 1
             continue
-        bc, opts = inputs[ih]
-        okv, trace = H.run_bytecode(bc)
-        res = []
-        for d in (REF, NEW):
-            ok, text, _ = d.decompile(bc, *opts)
-            if not ok:
-                res.append("decompile-error")
-                continue
-            cbc = H.compile_src(text, 1, 1)
-            if cbc[:1] == b"\x00":
-                res.append("compile-error")
-                continue
-            ok2, tr2 = H.run_bytecode(cbc)
-            res.append("same" if (okv and ok2 and tr2 == trace) else ("vm-not-runnable" if not okv else "DIFFERENT"))
-        k = f"bytecode-runs={okv} ref={res[0]} new={res[1]}"
+        pickle.dump(inputs[ih], open("/tmp/in.pkl", "wb"))
+        try:
+            r = subprocess.run([sys.executable, "/tmp/child.py", "/tmp/in.pkl"], capture_output=True, text=True, timeout=120)
+            lines = [l for l in r.stdout.splitlines() if l.startswith("bytecode-runs")]
+            k = lines[-1] if lines else f"child-crash rc={r.returncode}"
+        except subprocess.TimeoutExpired:
+            k = "child-timeout"
         kinds[k] += 1
         print(tag, ih, k, flush=True)
 print("##### KINDS")
