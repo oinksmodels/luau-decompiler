@@ -8771,3 +8771,40 @@ The nine **XFAIL** rows were `dv` (closed #49), `guards` (#100), `logic` (#99), 
 | elseif_locals | O2g0 | 512 | 2.140 | 2.229 | 2.005 | 2.005 |
 
 </details>
+
+## [Run 51672588492 · attempt 1](https://github.com/oinksmodels/luau-decompiler/actions/runs/51672588492/attempts/1)
+
+- Base: `05f600b082bbf283edd293a8243896a11b4cfe1a:builds/LuauDecompiler_v17_wip.luau` @ `05f600b082bbf283edd293a8243896a11b4cfe1a` (sha256 `82fadeb6acb7`)
+- Candidate: `builds/LuauDecompiler_v17_wip.luau` @ `d61d79a37e82fc240dd505705f11863282b8e2f3` (sha256 `26f092eaf0e7`)
+
+| Family | Config | Max n | CPU p base | CPU p cand | CPU q | Bytes p base | Bytes p cand | Output | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| db #29 | O1g2 | 8000 | 1.117 | 1.035 | 0.907 | 0.993 | 0.998 | DIFF | XPASS  |
+| db #29 | O2g0 | 8000 | 1.133 | 1.040 | 0.874 | 1.042 | 0.998 | DIFF | XPASS  |
+| guards #100 | O1g2 | 2000 | 0.922 | 0.915 | 1.002 | 0.998 | 0.998 | same | XPASS  |
+| guards #100 | O2g0 | 2000 | 0.923 | 0.937 | 1.005 | 0.998 | 0.998 | same | XPASS  |
+
+<details><summary>Per-doubling ratios</summary>
+
+| Family | Config | n | CPU base | CPU cand | Bytes base | Bytes cand |
+|---|---|---:|---:|---:|---:|---:|
+| db | O1g2 | 500 | 1.985 | 1.922 | 1.969 | 1.969 |
+| db | O1g2 | 1000 | 1.942 | 2.023 | 1.982 | 1.982 |
+| db | O1g2 | 2000 | 1.989 | 1.978 | 1.992 | 1.992 |
+| db | O1g2 | 4000 | 1.989 | 1.978 | 1.996 | 1.996 |
+| db | O1g2 | 8000 | 2.366 | 2.122 | 1.985 | 1.998 |
+| db | O2g0 | 500 | 1.969 | 1.987 | 1.967 | 1.967 |
+| db | O2g0 | 1000 | 1.983 | 1.982 | 1.981 | 1.981 |
+| db | O2g0 | 2000 | 2.017 | 2.006 | 1.992 | 1.992 |
+| db | O2g0 | 4000 | 2.009 | 2.004 | 1.996 | 1.996 |
+| db | O2g0 | 8000 | 2.395 | 2.109 | 2.125 | 1.998 |
+| guards | O1g2 | 250 | 1.515 | 1.514 | 1.988 | 1.988 |
+| guards | O1g2 | 500 | 1.693 | 1.706 | 1.994 | 1.994 |
+| guards | O1g2 | 1000 | 1.810 | 1.786 | 1.997 | 1.997 |
+| guards | O1g2 | 2000 | 1.983 | 1.990 | 1.998 | 1.998 |
+| guards | O2g0 | 250 | 1.475 | 1.465 | 1.987 | 1.987 |
+| guards | O2g0 | 500 | 1.603 | 1.583 | 1.993 | 1.993 |
+| guards | O2g0 | 1000 | 1.849 | 1.895 | 1.997 | 1.997 |
+| guards | O2g0 | 2000 | 1.943 | 1.936 | 1.998 | 1.998 |
+
+</details>
