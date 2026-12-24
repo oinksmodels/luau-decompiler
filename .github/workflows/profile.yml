@@ -1,29 +1,22 @@
 name: Profile decompiler
 on:
-  pull_request:
-    paths: ['tests/prof_r3.py', '.github/workflows/profile.yml']
   workflow_dispatch:
     inputs:
-      base:
-        description: Anchor build path
+      with_l1:
         type: string
-        default: builds/LuauDecompiler_v16j_verified.luau
-      candidate:
-        description: Candidate build path
-        type: string
-        default: builds/LuauDecompiler_v17_wip.luau
+        default: '4'
 
 permissions:
   contents: read
 
-concurrency:
-  group: profile-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,21 +24,21 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Rank pass and function changes on the speed corpus
+      - name: Outcome identity and timing (L3 vs fix, L1 on the first shards)
+        working-directory: tests
         env:
-          BASE: ${{ inputs.base || 'builds/LuauDecompiler_v16j_verified.luau' }}
-          CANDIDATE: ${{ inputs.candidate || 'builds/LuauDecompiler_v17_wip.luau' }}
+          SHARD: ${{ matrix.shard }}
+          WITH_L1: ${{ inputs.with_l1 }}
         run: |
           set -o pipefail
-          python tests/prof_r3.py --reps 6 -- "$BASE" "$CANDIDATE" | tee profile.txt
-          {
-            echo '```text'
-            cat profile.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python suite_files.py > all.luau
+          extra=()
+          if (( SHARD < WITH_L1 )); then extra=(L1=../builds/_l1.luau); fi
+          python outcome_206.py --shard "$SHARD/24" L3=../builds/_l3.luau FIX=../builds/LuauDecompiler_v17_wip.luau "${extra[@]}" | tee ../profile.txt
         shell: bash
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: profile
+          name: outcome-${{ matrix.shard }}
           path: profile.txt
           overwrite: true
