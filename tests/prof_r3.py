@@ -148,14 +148,34 @@ def main():
     args = parser.parse_args()
     if args.reps < 1 or args.fuzz < 0:
         parser.error("reps must be positive and fuzz must be non-negative")
-    corpus, digest = make_corpus(args.frozen, args.fuzz)
-    print(f"base={args.base} candidate={args.candidate} reps={args.reps} "
-          f"chunks={len(corpus)} corpus_sha256={digest}", flush=True)
-    sources = [args.base.read_text()]
-    if args.candidate:
-        sources.extend([sources[0], args.candidate.read_text()])
-    for wrapped in (False, True):
-        profile(sources, corpus, args.reps, wrapped)
+    # TEMPORARY (#159 diagnosis): per-attempt value-region log for comparison chains.
+    from scale_r3 import FAMILIES, compile_src
+    source = args.base.read_text()
+    show = Runner(source.encode(), [])
+    dec = show.vm.load_chunk("local bc, dis = ... if dis then return DEC.disassemble(bc), '' end __RLOG = {} "
+                             "local out = DEC.decompile(bc, {header = false}) "
+                             "local log = table.concat(__RLOG, '\\n') __RLOG = nil return out, log")
+
+    def s(x):
+        return x.as_bytes().decode() if hasattr(x, "as_bytes") else str(x)
+
+    for opt, debug in ((2, 0), (1, 2), (0, 0)):
+        for n in (4, 12, 24):
+            bc = compile_src(FAMILIES["comparisons"].source(n), opt, debug)
+            if n == 4:
+                print(f"=== dis O{opt}g{debug} n={n}\n{s(dec(show.vm.create_string(bc), True)[0])}", flush=True)
+            r = dec(show.vm.create_string(bc), False)
+            out, log = s(r[0]), s(r[1])
+            print(f"=== O{opt}g{debug} n={n} bytes={len(out)}\n{log}\n{out}", flush=True)
+    for src in ("local x = ...\nlocal v = x ~= 0 and x ~= 1 and x ~= 2 and x ~= 3 and x ~= 4 and x ~= 5 and x ~= 6 and x ~= 7\nprint(v)",
+                "local x = ...\nreturn x == 0 or x == 1 or x == 2 or x == 3 or x == 4 or x == 5 or x == 6 or x == 7",
+                "local x, y = ...\nreturn x < 1 and y > 2 and x <= 3 and y >= 4 and x ~= y and x == 5 and y ~= nil and x ~= 'a'"):
+        for opt in (2, 0):
+            bc = compile_src(src, opt, 0)
+            r = dec(show.vm.create_string(bc), False)
+            print(f"=== extra O{opt}\n{src}\n{s(r[1])}\n{s(r[0])}", flush=True)
+            if opt == 2:
+                print(s(dec(show.vm.create_string(bc), True)[0]), flush=True)
 
 
 if __name__ == "__main__":

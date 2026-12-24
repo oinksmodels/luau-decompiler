@@ -5731,6 +5731,7 @@ end
 
 --[[v16k integ (kH): local ASSIGNS_LOCAL declared at H4]] -- v16j: (p, r, pc) -> the write assigns a live debug local (defined with the block code)
 function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget0)
+	__RWHY = "scan"
 	local f = j.pc + j.size
 	local t = jumpTarget(j)
 	if not t or t <= f or (badPc and badPc < t) then
@@ -5979,7 +5980,9 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 			memoCalls[startPc] = n
 			return n
 		end
+		__RCALLS = calls(j.pc)
 		if calls(j.pc) > budget then
+			__RWHY = "calls " .. calls(j.pc)
 			return false, nil, M
 		end
 	end
@@ -6210,11 +6213,13 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 	end)
 	if not ok then
 		if type(tree) == "table" and tree.regionFail then
+			__RWHY = "fail " .. tree.regionFail
 			return false
 		end
 		error(tree, 0)
 	end
 	if containsNode(tree, MARK) then
+		__RWHY = "mark"
 		return false
 	end
 	do
@@ -6226,6 +6231,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 		end
 		local limit0 = span0 * 8 + 40
 		if treeSize(tree, limit0 + 1) > limit0 then
+			__RWHY = "size0 " .. treeSize(tree, 1e9) .. "/" .. limit0
 			return false
 		end
 	end
@@ -6260,6 +6266,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 		q += p.code[q].size
 	end
 	if treeSize(tree, span * 3 + 13) > span * 3 + 12 then
+		__RWHY = "size " .. treeSize(tree, 1e9) .. "/" .. (span * 3 + 12) .. " span " .. span
 		return false
 	end
 	-- v16k fix_k: region lifting folds every write above T into the read that consumes it (canInline is always true
@@ -6342,6 +6349,7 @@ function tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd, budget
 			return false
 		end
 	end
+	__RWHY = "ok size " .. treeSize(tree, 1e9) .. "/" .. (span * 3 + 12)
 	local pc2 = f
 	while pc2 < M do
 		local i = p.code[pc2]
@@ -8247,7 +8255,12 @@ function collapseValueRegions(chunk, p, leaders0)
 			end
 			local j = cands[n]
 			if not j.dead and p.code[j.pc] == j then
+				local __t0 = os.clock()
 				local ok, bad, limit = tryValueRegion(chunk, p, j, leaders, badPc, budgetPc, budgetEnd)
+				if __RLOG then
+					table.insert(__RLOG, string.format("pc=%d op=%d a=%d ok=%s calls=%s us=%.0f why=%s", j.pc, j.op, j.a, tostring(ok), tostring(__RCALLS), (os.clock() - __t0) * 1e6, tostring(__RWHY)))
+				end
+				__RCALLS = nil
 				if ok then
 					changed = true
 					badPc, budgetPc, budgetEnd = nil, nil, nil
