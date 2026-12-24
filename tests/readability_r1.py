@@ -11,10 +11,11 @@ Per metric: programs affected (program x config) and total occurrences.
   invented_vN            `vN` names that the source does not use (names lost / not inferred)
   argN_params            `argN` parameter names (no debug names, nothing inferred)
   continue_surplus       more `continue` than the source has
-  paren_empty_table      `({})` (an empty table initializer in parentheses)
+  paren_empty_table      `({})` as a parenthesized expression (not a call `f({})`); strings and comments ignored
   copy_field_store       `local a = b` used only by the next line's field or index store `a.k = ...`
   local_functions        `local function NAME` definitions (more is better: functions restored by de-inlining)
-  local_function_calls   calls to those names (more is better: calls restored instead of printed inline)
+  local_function_calls   plain calls `name(` to those names (more is better: calls restored instead of printed
+                         inline); definitions, `obj.name(` and `obj:name(` are not counted
   lines                  total output lines (smaller is not always better; reported for context)
 
 Comparison over the suites and generators (one CI job per shard, normal mode, all nine configs):
@@ -32,6 +33,15 @@ SELF = re.compile(r"^\s*(?:local\s+)?([A-Za-z_]\w*) = \1\s*$")
 COPY = re.compile(r"^\s*local ([A-Za-z_]\w*) = ([A-Za-z_]\w*)\s*$")
 NOTE = "emitted as a state machine"
 LOCAL_FN = re.compile(r"^\s*local function ([A-Za-z_]\w*)", re.M)
+# `(` that opens a parenthesized expression, not a call: not after a name, `)`, `]`, `}` or a string end.
+PAREN_EMPTY = re.compile(r"(?<![\w)\]}\"'`])\(\{\}\)")
+STRINGS = re.compile(r"--\[(=*)\[.*?\]\1\]|--[^\n]*|\[(=*)\[.*?\]\2\]|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`",
+                     re.S)
+
+
+def strip_strings(text):
+    """Replace comments and string literals (contents included) with `""` so metrics see only code."""
+    return STRINGS.sub(lambda mm: "" if mm.group(0).startswith("--") else '""', text)
 
 
 def measure(src, text):
@@ -47,11 +57,13 @@ def measure(src, text):
     m["invented_vN"] = sum(1 for w in words if re.fullmatch(r"v\d+", w) and w not in srcw)
     m["argN_params"] = sum(1 for w in words if re.fullmatch(r"arg\d+", w) and w not in srcw)
     m["continue_surplus"] = max(0, len(re.findall(r"\bcontinue\b", text)) - len(re.findall(r"\bcontinue\b", src)))
-    m["paren_empty_table"] = text.count("({})")
+    code = strip_strings(text)
+    m["paren_empty_table"] = len(PAREN_EMPTY.findall(code))
     m["copy_field_store"] = sum(1 for i in range(len(lines) - 1) if copy_then_store(lines, i))
-    names = LOCAL_FN.findall(text)
-    m["local_functions"] = len(names)
-    m["local_function_calls"] = sum(max(0, len(re.findall(rf"\b{n}\s*\(", text)) - 1) for n in set(names))
+    defs = collections.Counter(LOCAL_FN.findall(code))
+    m["local_functions"] = sum(defs.values())
+    # Plain calls `name(`; definitions (`function name(`) and `obj.name(` / `obj:name(` are not matched.
+    m["local_function_calls"] = sum(len(re.findall(rf"(?<![.:\w])(?<!function ){n}\s*\(", code)) for n in defs)
     m["lines"] = len(lines)
     return m
 
@@ -72,6 +84,7 @@ def copy_then_store(lines, i):
 
 # Metrics where a larger value reads better; for all others a smaller value reads better.
 HIGHER_BETTER = {"local_functions", "local_function_calls"}
+CONTEXT = {"lines"}
 
 
 def worse(metric, ref, new):
@@ -104,8 +117,11 @@ def cmd_compare(argv):
             okr, tr, _ = ref.decompile(bc, *opts)
             okn, tn, _ = new.decompile(bc, *opts)
             stats["decompiles"] += 2
+            if not okr:
+                stats["decompile errors ref"] += 1
+            if not okn:
+                stats["decompile errors new"] += 1
             if not (okr and okn):
-                stats["decompile errors ref" if not okr else "decompile errors new"] += 1
                 continue
             mr, mn = measure(src, tr), measure(src, tn)
             diff = {m: [mr[m], mn[m]] for m in mr if mr[m] != mn[m]}
@@ -154,7 +170,8 @@ def cmd_report(argv):
            "", "Worse/better count program-configs where the candidate reads worse/better than the reference "
            "(for local_functions and local_function_calls a larger value is better). Programs counts distinct inputs.",
            "", "| Metric | Worse | Programs worse | Better | Examples (worse, largest change first) |", "|---|---|---|---|---|"]
-    order = sorted(keys, key=lambda m: -len(worse_rows[m]))
+    # `lines` is context, not a symptom: reported separately below the ranked table.
+    order = sorted((m for m in keys if m not in CONTEXT), key=lambda m: -len(worse_rows[m]))
     for m in order:
         items = sorted(worse_rows[m], key=lambda x: -abs(x[4] - x[3]))
         seen, ex = set(), []
@@ -165,6 +182,16 @@ def cmd_report(argv):
             if len(ex) == 3:
                 break
         out.append(f"| {m} | {len(items)} | {programs(items)} | {better[m]} | {'; '.join(ex)} |")
+    for m in CONTEXT:
+        out.append(f"| {m} (context only) | longer: {len(worse_rows[m])} | {programs(worse_rows[m])} | "
+                   f"shorter: {better[m]} | |")
+    out += ["", "## `({})` by config (candidate more / reference more)", "", "| Config | More in candidate | "
+            "Programs | More in reference |", "|---|---|---|---|"]
+    for cfg in sorted({row[2] for row in rows}):
+        w = [x for x in worse_rows["paren_empty_table"] if x[2] == cfg]
+        b = sum(1 for c, nm, cf, diff in rows if cf == cfg and "paren_empty_table" in diff
+                and diff["paren_empty_table"][1] < diff["paren_empty_table"][0])
+        out.append(f"| {cfg} | {len(w)} | {programs(w)} | {b} |")
     out += ["", f"## State-machine fallback only in the candidate ({len(sm_new)} program-configs, "
             f"{programs(sm_new)} programs)", ""]
     for c, nm, cfg in sm_new[:60]:

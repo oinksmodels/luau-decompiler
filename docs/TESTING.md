@@ -354,13 +354,15 @@ ci_dispatch.sh equiv.yml BRANCH -f coverage=true -f new=builds/LuauDecompiler_v1
 `tests/readability_r1.py compare` decompiles every coverage-map input
 (suites, style, modules, about 300 seeds of each generator) with `ref` and
 `new`, in normal mode at all nine configs. It measures both outputs with the
-script's text metrics: state machines, copies, `({})`, a `local vN = x` copy
-followed by a field store, local functions and their calls, and the older
+script's text metrics: state machines, copies, a parenthesized `({})` (not
+a call `f({})`), a `local a = b` copy followed by a field store, local functions and their calls, and the older
 symptoms. Each of 4 shards writes the program-configs whose metrics differ.
 The `readability-report` artifact ranks the metrics by the number of
 program-configs where `new` reads worse, with examples. It also lists inputs
 where only `new` falls back to a state machine. `ref` and `new` must be
 repository paths; `fuzz` scales the generator seed counts in percent.
+`triage` takes precedence over `readability`, which takes precedence over
+`coverage`. `lines` is reported for context only.
 
 ```sh
 ci_dispatch.sh equiv.yml BRANCH -f readability=true -f ref=builds/LuauDecompiler_v16j_verified.luau \

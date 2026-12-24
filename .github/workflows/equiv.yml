@@ -11,15 +11,15 @@ on:
         type: boolean
         default: false
       readability:
-        description: Compare readability metrics of new against ref over the suites and generators (ref and new are repository paths; fuzz is a seed percentage)
+        description: Compare readability metrics of new against ref over the suites and generators (ref and new are repository paths; fuzz is a seed percentage; takes precedence over coverage, triage over both)
         type: boolean
         default: false
       ref:
-        description: Reference build (PATH or REF:PATH)
+        description: Reference build (PATH or REF:PATH; PATH only for readability)
         type: string
         default: origin/main:builds/LuauDecompiler_v17_wip.luau
       new:
-        description: Candidate build (PATH only for triage, otherwise PATH or REF:PATH)
+        description: Candidate build (PATH only for triage, coverage and readability, otherwise PATH or REF:PATH)
         type: string
         default: builds/LuauDecompiler_v17_wip.luau
       tests:
@@ -149,7 +149,7 @@ jobs:
           retention-days: 30
 
   readability:
-    if: inputs.readability && !inputs.triage && !inputs.coverage
+    if: inputs.readability && !inputs.triage
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -193,11 +193,12 @@ jobs:
 
   readability-report:
     needs: readability
-    if: always() && inputs.readability && !inputs.triage && !inputs.coverage && needs.readability.result != 'skipped'
+    if: always() && inputs.readability && !inputs.triage && needs.readability.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Validate readability inputs
+        id: paths
         shell: bash
         run: |
           export LC_ALL=C
@@ -230,7 +231,7 @@ jobs:
           head -40 readability-report.md >> "$GITHUB_STEP_SUMMARY"
           [[ "$STATUS" == success ]]
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.paths.outcome == 'success'
         with:
           name: readability-report
           path: readability-report.*
