@@ -344,7 +344,8 @@ function decodeCode(words, sizecode, opKeyInverse, noThread)
 	return code
 end
 
--- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words); errorOnly: decode without the JUMPX threading (#206: parseAuto's error path keeps only the error)
+-- deferDecode (internal): leave p.code unset (only the opcode-independent structure and the raw words)
+-- errorOnly (internal): decode without the JUMPX threading (#206: parseAuto's error path keeps only the error)
 function parseChunk(bytecode, options, deferDecode, errorOnly)
 	local r = Reader.new(bytecode)
 	local version = r:byte()

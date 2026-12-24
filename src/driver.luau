@@ -1099,10 +1099,19 @@ parseAuto = function(bytecode, options)
 		c.detection = "explicit"
 		return c
 	end
-	-- v16k opt: only the instructions depend on the opcode encoding. Parse the rest once, compare both decodings by their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same decisions as the two full parses below (exact error).
-	-- #206: if this structural parse fails, both full parses below fail too (they only add opcode decoding) and the result is error(plain), so one plain parse without the unused JUMPX threading raises it (one that succeeds falls through).
+	-- v16k opt: only the instructions depend on the opcode encoding. Parse the rest once, compare both decodings by
+	-- their exact bad-instruction counts (badCountWithKey: math.huge = that decoding fails), decode once. Same
+	-- decisions as the two full parses below, which remain for inputs where neither decoding works (exact error).
 	local okS, chunk = pcall(parseChunk, bytecode, options, true)
-	if not okS then local okE, e = pcall(parseChunk, bytecode, options, nil, true) if not okE then error(e, 0) end end
+	-- #206: if this structural parse fails, both full parses below fail too (they only add opcode decoding) and the
+	-- result is error(plain): raise it from one plain parse without the unused JUMPX threading. One that succeeds
+	-- falls through to the full path.
+	if not okS then
+		local okE, e = pcall(parseChunk, bytecode, options, nil, true)
+		if not okE then
+			error(e, 0)
+		end
+	end
 	if okS then
 		local inv = inverseMod256(ROBLOX_OPCODE_KEY)
 		local bP, bR = badCountWithKey(chunk, nil), badCountWithKey(chunk, inv)
