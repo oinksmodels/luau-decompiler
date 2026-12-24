@@ -194,7 +194,7 @@ FAMILIES = {
     "fields": Family(lambda n: "local t = ...\nreturn t" + ".child" * n, 12, 192),
     "methods": Family(lambda n: "local t = ...\nreturn t" + ":next()" * n, 6, 96),
     "comparisons": Family(lambda n: "local x = ...\nreturn " + " and ".join(
-        f"x ~= {i}" for i in range(n)), 32, 512, 159),
+        f"x ~= {i}" for i in range(n)), 32, 512),
     "repeat_break": Family(lambda n: "local x, f = ...\n" +
         "repeat x = f(x) if x < 0 then break end until x == 0\n" * n + "return x", 32, 512),
     "interpolation": Family(lambda n: "local x = ...\nreturn `" + "a{x}" * n + "`", 12, 192),
