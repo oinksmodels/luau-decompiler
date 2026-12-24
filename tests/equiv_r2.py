@@ -44,6 +44,27 @@ return ok, r, tostring(DEC.lastErrorCount), tostring(i.detection), tostring(i.tr
         return tuple(x.as_bytes().decode(errors="replace") if hasattr(x, "as_bytes") else x for x in f(L.create_string(bc), mode, *opts))
     return run
 ref, new = mk(ref_b), mk(new_b)
+from collections import Counter
+changes = Counter()
+def classify(a, b):
+    if not a[0] or a[:1] != b[:1] or a[2:] != b[2:]:
+        return "other"
+    old, new_text = a[1], b[1]
+    i = j = 0
+    while True:
+        pos = old.find("({})", i)
+        if pos < 0:
+            return "ungroup" if old[i:] == new_text[j:] else "other"
+        if not new_text.startswith(old[i:pos], j):
+            return "other"
+        j += pos - i
+        if new_text.startswith("({})", j):
+            j += 4
+        elif new_text.startswith("{}", j):
+            j += 2
+        else:
+            return "other"
+        i = pos + 4
 n = diff = 0
 def cmp(tag, bc, modes, opts):
     global n, diff
@@ -51,6 +72,10 @@ def cmp(tag, bc, modes, opts):
         n += 1
         a, b = ref(bc, m, opts), new(bc, m, opts)
         if a != b:
+            kind = classify(a, b)
+            changes[kind, tag.rsplit("/", 1)[-1], m] += 1
+            if kind != "ungroup" or m == 1:
+                print("REVIEW", tag, m, kind)
             diff += 1; print("DIFF", tag, "mode", m, repr(a)[:160], "|", repr(b)[:160], "@@",
                              f"in={h16(bc)} ref={h16(repr(a))} new={h16(repr(b))}", flush=True)
 programs = list(H.load_cases(path)) + [(f"fuzz{s}", F.gen(s)) for s in range(nf)]
@@ -80,4 +105,5 @@ for name, src in programs:
             b = bytearray(bc)
             for _ in range(rng.randint(1, 4)): b[rng.randrange(1, len(b))] = rng.randrange(256)
             cmp(f"{name}/corrupt", bytes(b), (0,), opts)
+print("GROUPING", sorted(changes.items()))
 print(f"compared {n} results, {diff} differ"); print("# COMPLETE", flush=True)
