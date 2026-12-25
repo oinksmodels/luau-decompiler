@@ -11,6 +11,5 @@ for path in ("builds/main250.luau", "builds/LuauDecompiler_v17_wip.luau"):
     d = H.Decompiler(path)
     for name, src in cases:
         ok, t, _ = d.decompile(H.compile_src(src, 2, 0))
-        body = t[t.find("main1"):]
-        print(f"===== {path} {name} O2g0\n{body[:1500]}")
+        print(f"===== {path} {name} O2g0\n{t[-1600:]}")
 PY
