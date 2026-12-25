@@ -1630,11 +1630,11 @@ function Structurer:stageForward(out, ch, ft, other, e, ctx)
 		if b.start == ft then
 			self:appendStmts(body, stmts)
 		else
-			table.insert(body, { t = "if", cond = Reg(flag(b.start)), thenB = stmts, pc = b.start, probeStaged = true,
+			table.insert(body, { t = "if", cond = Reg(flag(b.start)), thenB = stmts, pc = b.start,
 				s = b.start, m = b.endPc, hoist = self:hoistInfo(b.start, b.endPc) })
 		end
 	end
-	table.insert(out, { t = "if", cond = self:chainCond(ch, ft), thenB = body, pc = s, s = s, m = other, hoist = hoist, probeStaged = "outer" })
+	table.insert(out, { t = "if", cond = self:chainCond(ch, ft), thenB = body, pc = s, s = s, m = other, hoist = hoist })
 	-- The synthetic test represents the exits of the entire prefix. Keep
 	-- that information local to this branch, never on the original CFG.
 	local incoming = table.clone(ch.inChain)
