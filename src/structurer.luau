@@ -1560,35 +1560,64 @@ end
 
 -- #257: stageForward prints each staged block but the first inside its own `if flag then .. end` (the first: inside the
 -- staged `if` itself, up to `other`). A register written in such a scope and read after it is hoisted, but with debug
--- names the printer declares the source local where its startpc lies, i.e. inside that scope: a later read then resolves
--- to an older binding of the register (701034: `nan35` printed as `h15_b`) or to the hoisted, never-assigned local
--- (701468). True if any register hoisted out of a staged scope has a debug local starting inside that scope.
+-- names the printer declares a fresh source local at that write when a debug local of the register starts there and no
+-- earlier definition reaches the write's reads (FuncCtx:freshDebugLocal's def-use test): the local is then scoped to the
+-- staged block, and a read after it resolves to an older binding (701034: `nan35` printed as `h15_b`) or to the
+-- hoisted, never-assigned local (701468). True if such a write exists for a register read outside its staged scope.
 function Structurer:stagedLocalEscapes(blocks, ft, other)
-	local lvs = self.p.locvars
+	local p = self.p
+	local lvs = p.locvars
 	if not lvs then
-		return false
-	end
-	local inside = nil
-	for _, lv in lvs do
-		if lv.startpc > ft and lv.startpc <= other then
-			inside = inside or {}
-			table.insert(inside, lv)
-		end
-	end
-	if not inside then
 		return false
 	end
 	for _, b in blocks do
 		local limit = b.start == ft and other or b.endPc
+		local esc = nil
 		for _, h in self:hoistInfo(b.start, limit) do
-			for _, lv in inside do
-				if lv.reg == h.r and lv.startpc > b.start and lv.startpc <= limit then
-					return true
+			esc = esc or {}
+			esc[h.r] = true
+		end
+		if esc then
+			for _, bb in blocks do
+				if bb.start >= b.start and bb.start < limit then
+					for _, i in bb.insns do
+						if not i.dead then
+							for _, r in i.writes or EMPTY_LIST do
+								if esc[r] and self:freshLocalAt(i, r, limit) then
+									return true
+								end
+							end
+						end
+					end
 				end
 			end
 		end
 	end
 	return false
+end
+
+-- #257: may the printer start a new debug local of r at write i (a local of r starting in (i.pc, limit] whose reads see
+-- no definition before i; see FuncCtx:freshDebugLocal)?
+function Structurer:freshLocalAt(i, r, limit)
+	local starts = false
+	for _, lv in self.p.locvars do
+		if lv.reg == r and lv.startpc > i.pc and lv.startpc <= limit then
+			starts = true
+			break
+		end
+	end
+	if not starts then
+		return false
+	end
+	for _, u in (i.defUses and i.defUses[r]) or EMPTY_LIST do
+		local ui = self.p.code[u]
+		for _, d in (ui and ui.useDefs and ui.useDefs[r]) or EMPTY_LIST do
+			if d < i.pc then
+				return false
+			end
+		end
+	end
+	return true
 end
 
 -- An inlined operand can branch around another operand *and* its test.
