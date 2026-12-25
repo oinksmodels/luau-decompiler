@@ -273,7 +273,7 @@ jobs:
           if [[ "$TESTS" == tests/all.luau ]]; then
             python tests/suite_files.py > tests/all.luau
           fi
-          if [[ "$K" == 0 ]]; then python -u tests/tmp257/run.py > "triage-$K.txt" 2>&1 || true; else echo skip > "triage-$K.txt"; fi
+          if [[ "$K" == 0 ]]; then python -u tests/tmp257/run.py > "triage-$K.txt" 2>&1 || true; else (cd tests && python -u style_r1.py ../builds/LuauDecompiler_v17_wip.luau style.luau | grep -E "S257|SUMMARY|FAIL") > "triage-$K.txt" 2>&1 || true; (cd tests && python -u harness_r3.py ../builds/LuauDecompiler_v17_wip.luau regress.d/0257-staged-forward-locals.luau normal forced roblox | grep -E "FAIL|SUMMARY") >> "triage-$K.txt" 2>&1; fi
       - uses: actions/upload-artifact@v4
         if: always() && steps.paths.outcome == 'success'
         with:
