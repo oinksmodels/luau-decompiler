@@ -3735,7 +3735,7 @@ end
 print(half(5))
 
 --== CF_SA4_unwritten_inlining_control
--- #237: passing control for the inlining issue that fails on v16j too.
+-- #237: passing control for the inlining cases (which fail on v16j too).
 -- Control: unwritten helper; O2 inlines it in the source too, so folding is expected at O2.
 local base = _G[string.reverse("vnefteg")](1)
 base.math = setmetatable({floor = function(...) return "floor?" .. tostring((...)) end}, {__index = base.math})
