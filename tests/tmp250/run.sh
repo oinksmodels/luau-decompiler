@@ -11,5 +11,7 @@ for path in ("builds/main250.luau", "builds/LuauDecompiler_v17_wip.luau"):
     d = H.Decompiler(path)
     for name, src in cases:
         ok, t, _ = d.decompile(H.compile_src(src, 2, 0))
-        print(f"===== {path} {name} O2g0\n{t[-1600:]}")
+        import re
+        joins = [l.strip() for l in t.splitlines() if re.match(r"^\s*(local )?[A-Za-z_][\w]*\s*,\s*[A-Za-z_]", l) and "=" in l and "function" in l]
+        print(f"===== {path} {name} O2g0 joins-with-function: {joins}")
 PY
