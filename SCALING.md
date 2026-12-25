@@ -11771,3 +11771,28 @@ The nine **XFAIL** rows were `dv` (closed #49), `guards` (#100), `logic` (#99), 
 | deinline_methods | O2g2 | 512 | 2.237 | 2.287 | 2.004 | 2.004 |
 
 </details>
+
+## [Run 51724203537 · attempt 1](https://github.com/oinksmodels/luau-decompiler/actions/runs/51724203537/attempts/1)
+
+- Base: `4e0972ac6e4b08175ef280e7c0326f6b1328accf:builds/LuauDecompiler_v17_wip.luau` @ `4e0972ac6e4b08175ef280e7c0326f6b1328accf` (sha256 `fea2eb66cee5`)
+- Candidate: `ec2872746be0b2c161ef21160762d757c37c247a:builds/LuauDecompiler_v17_wip.luau` @ `ec2872746be0b2c161ef21160762d757c37c247a` (sha256 `cdb8be944f33`)
+
+| Family | Config | Max n | CPU p base | CPU p cand | CPU q | Bytes p base | Bytes p cand | Output | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| deinline_methods #192 | O2g1 | 512 | 1.123 | 1.160 | 0.591 | 1.004 | 1.004 | DIFF | XPASS  |
+| deinline_methods #192 | O2g2 | 512 | 1.091 | 1.150 | 0.586 | 1.003 | 1.004 | DIFF | XPASS  |
+
+<details><summary>Per-doubling ratios</summary>
+
+| Family | Config | n | CPU base | CPU cand | Bytes base | Bytes cand |
+|---|---|---:|---:|---:|---:|---:|
+| deinline_methods | O2g1 | 64 | 1.974 | 2.048 | 1.972 | 1.972 |
+| deinline_methods | O2g1 | 128 | 2.217 | 2.053 | 1.994 | 1.994 |
+| deinline_methods | O2g1 | 256 | 2.182 | 2.180 | 2.008 | 2.008 |
+| deinline_methods | O2g1 | 512 | 2.173 | 2.289 | 2.004 | 2.004 |
+| deinline_methods | O2g2 | 64 | 1.997 | 2.039 | 1.961 | 1.968 |
+| deinline_methods | O2g2 | 128 | 2.170 | 2.015 | 1.989 | 1.993 |
+| deinline_methods | O2g2 | 256 | 2.139 | 2.238 | 2.006 | 2.008 |
+| deinline_methods | O2g2 | 512 | 2.121 | 2.201 | 2.003 | 2.004 |
+
+</details>
