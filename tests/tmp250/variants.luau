@@ -1,111 +1,133 @@
---== V1_reduction_core
-local function h14(a, b, c)
+--== N_a_local_closure_captures_later_target
+local function hk(a, b)
 	a = a + 1
 	if a > 3 then
 	end
 	return a * b
 end
 local function main1(a, b)
-	local h18 = function(x)
-		local s = h14(1e3 - 0xff, x + x, x)
+	local h = function(x)
+		local s = hk(1e3 - 0xff, x + x)
 		for i = 1, 1 do
 			s = (s + x * i) % 1000
 		end
 		return s
 	end
-	local v22 = h18(b)
-	local function rec23(n)
-		if not (n > 0) then
-			return 0
-		end
-		return n + rec23(n - 1)
+	local v = h(b)
+	local g = function()
+		return b
 	end
-	print(rec23(1), rec23(3))
-	b, v22 = v22, b
+	print(g(), v)
+	b, v = v, b
+	return g(), b, v
 end
 print(pcall(main1, 1, 4))
 
---== V2_no_h14
+--== N_a_assign_closure_captures_later_target
+local function hk(a, b)
+	a = a + 1
+	if a > 3 then
+	end
+	return a * b
+end
 local function main1(a, b)
-	local h18 = function(x)
-		local s = (1e3 - 0xff) * (x + x)
-		for i = 1, 1 do
-			s = (s + x * i) % 1000
+	local v, g = 0, nil
+	for k = 1, 2 do
+		v = hk(b, k) % 50
+		g = function()
+			return b + k
 		end
-		return s
+		b = v
+		print(k, g(), v, b)
 	end
-	local v22 = h18(b)
-	local function rec23(n)
-		if not (n > 0) then
-			return 0
-		end
-		return n + rec23(n - 1)
-	end
-	print(rec23(1), rec23(3))
-	b, v22 = v22, b
+	return g(), v, b
 end
 print(pcall(main1, 1, 4))
 
---== V3_local_h18_function
+--== N_a_assign_self_recursive
+local function hk(a, b)
+	a = a + 1
+	if a > 3 then
+	end
+	return a * b
+end
 local function main1(a, b)
-	local function h18(x)
-		local s = x * 3
-		for i = 1, 1 do
-			s = (s + x * i) % 1000
+	local v, f = 0, nil
+	for k = 1, 2 do
+		v = hk(b, k) % 50
+		f = function(n)
+			if n <= 0 then
+				return 0
+			end
+			return n + f(n - 1)
 		end
-		return s
+		b = v
+		print(k, f(k + 1), v, b)
 	end
-	local v22 = h18(b)
-	local function rec23(n)
-		if not (n > 0) then
-			return 0
-		end
-		return n + rec23(n - 1)
-	end
-	print(rec23(1), rec23(3))
-	b, v22 = v22, b
+	return f(2), v, b
 end
 print(pcall(main1, 1, 4))
 
---== V4_no_swap
+--== N_b_two_closures
+local function hk(a, b)
+	a = a + 1
+	if a > 3 then
+	end
+	return a * b
+end
 local function main1(a, b)
-	local h18 = function(x)
-		local s = x * 3
+	local h = function(x)
+		local s = hk(1e3 - 0xff, x + x)
 		for i = 1, 1 do
 			s = (s + x * i) % 1000
 		end
 		return s
 	end
-	local v22 = h18(b)
-	local function rec23(n)
-		if not (n > 0) then
-			return 0
+	local v = h(b)
+	local function fact(n)
+		if n <= 1 then
+			return 1
 		end
-		return n + rec23(n - 1)
+		return n * fact(n - 1)
 	end
-	print(rec23(3), v22)
+	local function twice(n)
+		return fact(n) * 2
+	end
+	print(fact(4), twice(3), v)
+	b, v = v, b
+	return b, v
 end
 print(pcall(main1, 1, 4))
 
---== V5_unused_h21
+--== N_c_ref_captured_inert
+local function hk(a, b)
+	a = a + 1
+	if a > 3 then
+	end
+	return a * b
+end
 local function main1(a, b)
-	local h18 = function(x)
-		local s = x * 3
+	local c = b
+	local get = function()
+		return c
+	end
+	local h = function(x)
+		local s = hk(1e3 - 0xff, x + x)
 		for i = 1, 1 do
 			s = (s + x * i) % 1000
 		end
 		return s
 	end
-	local function h21(p, q, r)
-	end
-	local v22 = h18(b)
-	local function rec23(n)
-		if not (n > 0) then
-			return 0
+	local v = h(b)
+	c = v
+	local function rec(n)
+		if n <= 0 then
+			return c
 		end
-		return n + rec23(n - 1)
+		return rec(n - 1) + 1
 	end
-	print(rec23(1), rec23(3))
-	b, v22 = v22, b
+	print(get(), rec(2))
+	c, b = b, c
+	return get(), rec(1), b, c
 end
 print(pcall(main1, 1, 4))
