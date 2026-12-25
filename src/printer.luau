@@ -3057,6 +3057,7 @@ function Printer:hoist(s, fctx, out)
 	end
 	local names = {}
 	for _, h in hoist do
+		if PROBE_LOG and s.probeStaged and fctx:activeVar(h.r) then table.insert(PROBE_LOG, ("hoist-skip r%d pc%d active=%s at stmt pc%d"):format(h.r, h.pc, fctx:activeVar(h.r).name, s.pc or -1)) end
 		if not fctx:activeVar(h.r) then
 			-- v16j names: only a debug local that holds the hoisted value (was: any later local of the register)
 			-- v16j fallback: synthetic condition flags have no debug local; retain collision-safe names (regress R047-R053).
@@ -3065,6 +3066,7 @@ function Printer:hoist(s, fctx, out)
 			-- (style_add S012_SF001-SF006, S011_SN031)
 			local name = h.name or fctx:initDebugName(h.r, h.pc, true)
 			name = fctx:uniqueName(name or "v", name == nil)
+			if PROBE_LOG and s.probeStaged then table.insert(PROBE_LOG, ("hoist-declare r%d pc%d as %s at stmt pc%d"):format(h.r, h.pc, name, s.pc or -1)) end
 			fctx:declare(h.r, name)
 			table.insert(names, name)
 		end
@@ -4208,6 +4210,20 @@ function Printer:assign(s, fctx, out)
 					var.dead = true
 				end
 				var = nil
+			end
+		end
+		if PROBE_LOG then
+			local fr = fctx.blockStack or {}
+			local depthStaged = 0
+			for _, f in fr do
+				local st = f.stmts and f.stmts[f.index]
+				if st and st.probeStaged then depthStaged += 1 end
+			end
+			if depthStaged > 0 then
+				table.insert(PROBE_LOG, ("assign r%d pc%d var=%s fresh=%s sameScope=%s carries=%s stays=%s initName=%s"):format(r, s.pc,
+					var and var.name or "nil", tostring(var and fctx:freshDebugLocal(r, s.pc, var)),
+					tostring(var and var.scope == fctx.scopes[#fctx.scopes]), tostring(var and carriesOut(fctx, var, r)),
+					tostring(var and splitStaysInBlock(fctx, r, s.pc, s)), tostring(fctx:initDebugName(r, s.pc))))
 			end
 		end
 		if var and fctx:freshDebugLocal(r, s.pc, var) then

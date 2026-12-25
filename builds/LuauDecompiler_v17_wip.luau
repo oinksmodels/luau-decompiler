@@ -11675,68 +11675,6 @@ function Structurer:oneShotTail(out, ch, ft, other, x, e, ctx, cond)
 	return t
 end
 
--- #257: stageForward prints each staged block but the first inside its own `if flag then .. end` (the first: inside the
--- staged `if` itself, up to `other`). A register written in such a scope and read after it is hoisted, but with debug
--- names the printer declares a fresh source local at that write when a debug local of the register starts there and no
--- earlier definition reaches the write's reads (FuncCtx:freshDebugLocal's def-use test): the local is then scoped to the
--- staged block, and a read after it resolves to an older binding (701034: `nan35` printed as `h15_b`) or to the
--- hoisted, never-assigned local (701468). True if such a write exists for a register read outside its staged scope.
-function Structurer:stagedLocalEscapes(blocks, ft, other)
-	local p = self.p
-	local lvs = p.locvars
-	if not lvs then
-		return false
-	end
-	for _, b in blocks do
-		local limit = b.start == ft and other or b.endPc
-		local esc = nil
-		for _, h in self:hoistInfo(b.start, limit) do
-			esc = esc or {}
-			esc[h.r] = true
-		end
-		if esc then
-			for _, bb in blocks do
-				if bb.start >= b.start and bb.start < limit then
-					for _, i in bb.insns do
-						if not i.dead then
-							for _, r in i.writes or EMPTY_LIST do
-								if esc[r] and self:freshLocalAt(i, r, limit) then
-									return true
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-	return false
-end
-
--- #257: may the printer start a new debug local of r at write i (a local of r starting in (i.pc, limit] whose reads see
--- no definition before i; see FuncCtx:freshDebugLocal)?
-function Structurer:freshLocalAt(i, r, limit)
-	local starts = false
-	for _, lv in self.p.locvars do
-		if lv.reg == r and lv.startpc > i.pc and lv.startpc <= limit then
-			starts = true
-			break
-		end
-	end
-	if not starts then
-		return false
-	end
-	for _, u in (i.defUses and i.defUses[r]) or EMPTY_LIST do
-		local ui = self.p.code[u]
-		for _, d in (ui and ui.useDefs and ui.useDefs[r]) or EMPTY_LIST do
-			if d < i.pc then
-				return false
-			end
-		end
-	end
-	return true
-end
-
 -- An inlined operand can branch around another operand *and* its test.
 -- Restrict staging to a forward, single-entry prefix with two normal exits.
 -- A fresh hoisted local starts nil; only the edge entering its block sets it.
@@ -11784,7 +11722,7 @@ function Structurer:stageForward(out, ch, ft, other, e, ctx)
 		end
 		table.insert(blocks, b)
 	end
-	if not far or #blocks < 2 or self:stagedLocalEscapes(blocks, ft, other) then return nil end
+	if not far or #blocks < 2 then return nil end
 	local hoist, flags, body = self:hoistInfo(ft, other), {}, {}
 	local function flag(t)
 		if not flags[t] then
@@ -11809,11 +11747,11 @@ function Structurer:stageForward(out, ch, ft, other, e, ctx)
 		if b.start == ft then
 			self:appendStmts(body, stmts)
 		else
-			table.insert(body, { t = "if", cond = Reg(flag(b.start)), thenB = stmts, pc = b.start,
+			table.insert(body, { t = "if", cond = Reg(flag(b.start)), thenB = stmts, pc = b.start, probeStaged = true,
 				s = b.start, m = b.endPc, hoist = self:hoistInfo(b.start, b.endPc) })
 		end
 	end
-	table.insert(out, { t = "if", cond = self:chainCond(ch, ft), thenB = body, pc = s, s = s, m = other, hoist = hoist })
+	table.insert(out, { t = "if", cond = self:chainCond(ch, ft), thenB = body, pc = s, s = s, m = other, hoist = hoist, probeStaged = "outer" })
 	-- The synthetic test represents the exits of the entire prefix. Keep
 	-- that information local to this branch, never on the original CFG.
 	local incoming = table.clone(ch.inChain)
@@ -16318,6 +16256,7 @@ function Printer:hoist(s, fctx, out)
 	end
 	local names = {}
 	for _, h in hoist do
+		if PROBE_LOG and s.probeStaged and fctx:activeVar(h.r) then table.insert(PROBE_LOG, ("hoist-skip r%d pc%d active=%s at stmt pc%d"):format(h.r, h.pc, fctx:activeVar(h.r).name, s.pc or -1)) end
 		if not fctx:activeVar(h.r) then
 			-- v16j names: only a debug local that holds the hoisted value (was: any later local of the register)
 			-- v16j fallback: synthetic condition flags have no debug local; retain collision-safe names (regress R047-R053).
@@ -16326,6 +16265,7 @@ function Printer:hoist(s, fctx, out)
 			-- (style_add S012_SF001-SF006, S011_SN031)
 			local name = h.name or fctx:initDebugName(h.r, h.pc, true)
 			name = fctx:uniqueName(name or "v", name == nil)
+			if PROBE_LOG and s.probeStaged then table.insert(PROBE_LOG, ("hoist-declare r%d pc%d as %s at stmt pc%d"):format(h.r, h.pc, name, s.pc or -1)) end
 			fctx:declare(h.r, name)
 			table.insert(names, name)
 		end
@@ -17469,6 +17409,20 @@ function Printer:assign(s, fctx, out)
 					var.dead = true
 				end
 				var = nil
+			end
+		end
+		if PROBE_LOG then
+			local fr = fctx.blockStack or {}
+			local depthStaged = 0
+			for _, f in fr do
+				local st = f.stmts and f.stmts[f.index]
+				if st and st.probeStaged then depthStaged += 1 end
+			end
+			if depthStaged > 0 then
+				table.insert(PROBE_LOG, ("assign r%d pc%d var=%s fresh=%s sameScope=%s carries=%s stays=%s initName=%s"):format(r, s.pc,
+					var and var.name or "nil", tostring(var and fctx:freshDebugLocal(r, s.pc, var)),
+					tostring(var and var.scope == fctx.scopes[#fctx.scopes]), tostring(var and carriesOut(fctx, var, r)),
+					tostring(var and splitStaysInBlock(fctx, r, s.pc, s)), tostring(fctx:initDebugName(r, s.pc))))
 			end
 		end
 		if var and fctx:freshDebugLocal(r, s.pc, var) then
