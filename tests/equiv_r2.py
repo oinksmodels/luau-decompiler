@@ -53,6 +53,14 @@ def cmp(tag, bc, modes, opts):
         if a != b:
             diff += 1; print("DIFF", tag, "mode", m, repr(a)[:160], "|", repr(b)[:160], "@@",
                              f"in={h16(bc)} ref={h16(repr(a))} new={h16(repr(b))}", flush=True)
+            ra, rb = repr(a), repr(b)
+            removed = ra.count("not not ") - rb.count("not not ")
+            if ra.replace("not not ", "") == rb.replace("not not ", "") and removed > 0:
+                print("CLASS NOTNOT", tag, "mode", m, "removed", removed, flush=True)
+            else:
+                k = next((j for j in range(min(len(ra), len(rb))) if ra[j] != rb[j]), min(len(ra), len(rb)))
+                print("CLASS OTHER", tag, "mode", m, "removed", removed, "| ref:", ra[max(0, k - 150):k + 150], "| new:",
+                      rb[max(0, k - 150):k + 150], flush=True)
 programs = list(H.load_cases(path)) + [(f"fuzz{s}", F.gen(s)) for s in range(nf)]
 if nf2:
     import fuzz_r2 as F2
